@@ -68,11 +68,18 @@ runs:
           exit 1
         fi
 
-        # Credentials go in a .netrc rather than the URL. git enables curl's
-        # netrc handling, so this is what the plugin this replaces used, with
-        # this same token. Putting the token in the URL instead is refused —
-        # userinfo is far less forgiving than a netrc line about whatever the
-        # secret carries around it.
+        # actions/checkout persists its own GITHUB_TOKEN as an extraheader in
+        # the workspace's git config, and that header beats any credential this
+        # action supplies for every git run with the workspace as cwd. That
+        # token only covers the repository being built, so reading a downstream
+        # with it comes back as "Repository not found" rather than as a
+        # permission error. Clearing it per invocation is what lets the netrc
+        # below be used at all.
+        git_auth () {
+          HOME="$auth_home" GIT_TERMINAL_PROMPT=0 \
+            git -c "http.https://github.com/.extraheader=" "$@"
+        }
+
         auth_home="$RUNNER_TEMP/clone-downstream-auth"
         trap 'rm -rf "$auth_home"' EXIT
         rm -rf "$auth_home"
@@ -90,7 +97,7 @@ runs:
         has_branch () {
           [ -n "$2" ] || return 1
           local out status
-          out=$(HOME="$auth_home" GIT_TERMINAL_PROMPT=0 git ls-remote --heads --exit-code \
+          out=$(git_auth ls-remote --heads --exit-code \
             "$(repo_url "$1")" "refs/heads/$2" 2>&1) && return 0
           status=$?
           [ "$status" = 2 ] && return 1
@@ -124,8 +131,7 @@ runs:
 
           echo "clone-downstream: $repo -> $branch"
           rm -rf "${dest:?}/$name"
-          HOME="$auth_home" GIT_TERMINAL_PROMPT=0 \
-            git clone --quiet --depth "$DEPTH" --branch "$branch" "$(repo_url "$repo")" "$dest/$name"
+          git_auth clone --quiet --depth "$DEPTH" --branch "$branch" "$(repo_url "$repo")" "$dest/$name"
         done
 
         echo "path=$dest" >> "$GITHUB_OUTPUT"
