@@ -1,0 +1,57 @@
+name: Playwright
+description: >
+  Runs Playwright tests and uploads each failed test as a zip artifact while the
+  tests run. Add process.env.PLAYWRIGHT_STREAM_REPORTER as the first reporter in
+  playwright.config. Set `run` to test on the runner or `image` to test in a
+  container.
+
+inputs:
+  run:
+    description: Command to run on the runner; set this or `image`
+    default: ''
+  working-directory:
+    description: Directory for `run`
+    default: .
+  shell:
+    description: Shell for `run`
+    default: bash
+  browsers:
+    description: Browsers to install for `run`, empty for none
+    default: chromium
+  image:
+    description: Image to run the tests in; set this or `run`
+    default: ''
+  name:
+    description: Container hostname on the job network
+    default: playwright
+  network:
+    description: Docker network to join; defaults to the job network
+    default: ''
+  volumes:
+    description: Mounts as host:container[:options], one per line
+    default: ''
+  env:
+    description: Environment variables for the container, KEY=VALUE per line
+    default: ''
+  options:
+    description: More `docker run` options
+    default: ''
+  command:
+    description: Command and arguments for the image
+    default: ''
+  prefix:
+    description: Prefix for artifact names, e.g. per matrix entry
+    default: ''
+  viewer-url:
+    description: Trace viewer URL for the links; empty links only the download
+    default: https://playwright.livingdocs.io
+  title:
+    description: Title of the job summary table
+    default: Playwright failures
+  retention-days:
+    description: Days to keep artifacts, 0 for the repository default
+    default: '0'
+
+runs:
+  using: node24
+  main: main.mjs

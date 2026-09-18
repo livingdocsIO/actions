@@ -1,0 +1,36 @@
+name: Semantic release
+description: >
+  Runs semantic-release with one of our presets: npm-github-verify, npm-github,
+  github-verify or github. Needs a full checkout with tags.
+
+inputs:
+  preset:
+    description: Preset to use when package.json `release` has no `extends`
+    default: ''
+  dry-run:
+    description: Run without publishing anything
+    default: 'false'
+  working-directory:
+    description: Directory of the package
+    default: .
+  node-version:
+    description: Node version to release with; defaults to the job node
+    required: false
+  token:
+    description: GitHub token; defaults to the runner token, then `job-token`
+    default: ''
+  job-token:
+    description: Fallback for `token`
+    default: ${{ github.token }}
+
+outputs:
+  node-installed:
+    description: true when the action installed its own node
+  node-version:
+    description: Node version used, e.g. v24.21.0
+  npm-version:
+    description: npm version used
+
+runs:
+  using: node24
+  main: main.mjs

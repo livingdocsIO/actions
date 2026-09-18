@@ -1,0 +1,452 @@
+name: Test
+
+on:
+  push: { branches: ["**"] }
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  unit:
+    name: Unit
+    if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name != github.repository
+    runs-on: self-hosted
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        action:
+          [
+            container,
+            dependency-policy,
+            patch-vulnerabilities,
+            playwright,
+            relcut,
+            semantic-release,
+            semantic-release-check,
+            setup-node,
+            wait-for-workflow,
+          ]
+    steps:
+      - uses: livingdocsIO/actions/checkout@86efd8a9b04836f484d034ada991a77f8fb793a1
+      - id: node
+        uses: ./setup-node
+      - if: matrix.action == 'setup-node'
+        env:
+          NPM_OUTPUT: ${{ steps.node.outputs.npm-version }}
+        run: |
+          test "$(npm --version)" = "$NPM_OUTPUT"
+          printf '%s\n' 11.21.0 "$NPM_OUTPUT" | sort -VC
+      - run: npm ci --ignore-scripts
+        working-directory: ${{ matrix.action }}
+      - run: node --test
+        working-directory: ${{ matrix.action }}
+
+  semantic-release-dry-run:
+    name: semantic-release dry run${{ matrix.job-node && format(' after setup-node {0}', matrix.job-node) || '' }}
+    # semantic-release publishes nothing for a pull request, dry run or not.
+    if: github.event_name == 'push'
+    runs-on: self-hosted
+    timeout-minutes: 10
+    # Its verifyConditions check write access even in dry-run mode.
+    permissions:
+      contents: write
+      issues: write
+      pull-requests: write
+    strategy:
+      fail-fast: false
+      # job-node is the node a release job sets up before its build, if any.
+      # 22 comes with npm 10, too old for trusted publishing, so the
+      # action installs its own; 24-pc is releasable, so the action uses it.
+      matrix:
+        include:
+          - job-node: ""
+          - job-node: "22"
+            node-installed: "true"
+          - job-node: 24-pc
+            node-installed: "false"
+    steps:
+      - uses: livingdocsIO/actions/checkout@86efd8a9b04836f484d034ada991a77f8fb793a1
+      - id: node
+        if: matrix.job-node
+        uses: ./setup-node
+        with:
+          node-version: ${{ matrix.job-node }}
+      - id: before
+        run: |
+          echo "node=$(node --version 2>/dev/null || true)" >> "$GITHUB_OUTPUT"
+          echo "npm=$(npm --version 2>/dev/null || true)" >> "$GITHUB_OUTPUT"
+          echo "path=$PATH" >> "$GITHUB_OUTPUT"
+      # The pushed branch is the one release branch, and a private package
+      # keeps @semantic-release/npm from asking npm for a publish token.
+      - name: Fixture
+        env:
+          BRANCH: ${{ github.ref_name }}
+        run: |
+          mkdir .fixture .fixture-own-config
+          jq -n --arg branch "$BRANCH" \
+            '{name: "semantic-release-fixture", version: "0.0.0-development", private: true,
+              release: {extends: "@livingdocs/semantic-release-presets/npm-github-verify", branches: [$branch]}}' \
+            > .fixture/package.json
+          jq 'del(.release.extends)' \
+            .fixture/package.json > .fixture-own-config/package.json
+      # package.json release extends wins over the preset input.
+      - id: preset
+        uses: ./semantic-release
+        with:
+          preset: github
+          dry-run: "true"
+          working-directory: .fixture
+      # Without an extends, the preset input picks the preset.
+      - id: own-config
+        uses: ./semantic-release
+        with:
+          preset: npm-github-verify
+          dry-run: "true"
+          working-directory: .fixture-own-config
+      - name: No credentials left behind
+        run: |
+          ! git config --get-regexp '^(http\..*extraheader|url\..*insteadof|credential\.)' \
+            || { echo "::error::the checkout's git config holds credentials"; exit 1; }
+          ! git remote get-url origin | grep -q @ || { echo "::error::origin carries credentials"; exit 1; }
+          test ! -e node_modules && test ! -e .fixture/node_modules && test ! -e .fixture-own-config/node_modules \
+            || { echo "::error::the action installed into the workspace"; exit 1; }
+      - name: The job's own node and npmrc are untouched
+        if: matrix.job-node
+        env:
+          EXPECTED: ${{ steps.node.outputs.node-version }}
+          NODE_BEFORE: ${{ steps.before.outputs.node }}
+          NPM_BEFORE: ${{ steps.before.outputs.npm }}
+          PATH_BEFORE: ${{ steps.before.outputs.path }}
+        run: |
+          fail() { echo "::error::$*"; exit 1; }
+          test "$(node --version)" = "$EXPECTED" || fail "node on PATH is $(node --version), the job set up $EXPECTED"
+          test "$(node --version)" = "$NODE_BEFORE" || fail "node was $NODE_BEFORE before the action, $(node --version) after"
+          test "$(npm --version)" = "$NPM_BEFORE" || fail "npm was $NPM_BEFORE before the action, $(npm --version) after"
+          test "$PATH" = "$PATH_BEFORE" || fail "PATH changed: $PATH_BEFORE -> $PATH"
+          test "$NPM_CONFIG_GLOBALCONFIG" = "$RUNNER_TEMP/setup-node.npmrc" \
+            || fail "NPM_CONFIG_GLOBALCONFIG is '$NPM_CONFIG_GLOBALCONFIG'"
+      - name: The action installed node only when the job's could not release
+        if: matrix.node-installed
+        env:
+          WANT: ${{ matrix.node-installed }}
+          PRESET_INSTALLED: ${{ steps.preset.outputs.node-installed }}
+          OWN_INSTALLED: ${{ steps.own-config.outputs.node-installed }}
+          PRESET_NODE: ${{ steps.preset.outputs.node-version }}
+          PRESET_NPM: ${{ steps.preset.outputs.npm-version }}
+          NODE_BEFORE: ${{ steps.before.outputs.node }}
+          NPM_BEFORE: ${{ steps.before.outputs.npm }}
+        run: |
+          fail() { echo "::error::$*"; exit 1; }
+          echo "job: node $NODE_BEFORE npm $NPM_BEFORE; semantic-release ran on node $PRESET_NODE npm $PRESET_NPM"
+          test "$PRESET_INSTALLED" = "$WANT" || fail "node-installed is '$PRESET_INSTALLED', want $WANT"
+          test "$OWN_INSTALLED" = "$WANT" || fail "node-installed is '$OWN_INSTALLED' for the second run, want $WANT"
+          # setup-node's scratch files exist only where the action called it.
+          installs=$(find "$RUNNER_TEMP" -maxdepth 2 -path '*/semantic-release.*/setup-node' | wc -l)
+          if [ "$WANT" = true ]; then
+            test "$installs" = 2 || fail "setup-node ran $installs times, want 2"
+            test "$PRESET_NODE" != "$NODE_BEFORE" || fail "semantic-release ran on the job's node $NODE_BEFORE"
+          else
+            test "$installs" = 0 || fail "setup-node ran $installs times, want 0"
+            test "$PRESET_NODE" = "$NODE_BEFORE" && test "$PRESET_NPM" = "$NPM_BEFORE" \
+              || fail "semantic-release ran on node $PRESET_NODE npm $PRESET_NPM, the job has $NODE_BEFORE $NPM_BEFORE"
+          fi
+
+  relcut-check:
+    name: relcut check
+    if: github.event_name == 'push'
+    runs-on: self-hosted
+    timeout-minutes: 10
+    steps:
+      - uses: livingdocsIO/actions/checkout@86efd8a9b04836f484d034ada991a77f8fb793a1
+      # The pushed branch releases an npm-github-verify package.
+      - name: Fixture
+        env:
+          BRANCH: ${{ github.ref_name }}
+        run: |
+          mkdir .fixture
+          jq -n --arg branch "$BRANCH" \
+            '{name: "relcut-fixture", version: "0.0.0-development", private: true,
+              release: {extends: "@livingdocs/semantic-release-presets/npm-github-verify", branches: [{name: $branch, channel: "fixture"}]}}' \
+            > .fixture/package.json
+      - id: check
+        uses: ./relcut
+        with:
+          command: check
+          working-directory: .fixture
+      - name: relcut ran with the package.json settings
+        env:
+          RELCUT_VERSION: ${{ steps.check.outputs.relcut-version }}
+          NODE_INSTALLED: ${{ steps.check.outputs.node-installed }}
+          RELEASE: ${{ steps.check.outputs.release }}
+          VERSION: ${{ steps.check.outputs.version }}
+        run: |
+          fail() { echo "::error::$*"; exit 1; }
+          echo "relcut $RELCUT_VERSION: release=$RELEASE version=$VERSION"
+          test -n "$RELCUT_VERSION" || fail "no relcut-version output"
+          test "$NODE_INSTALLED" = false || fail "check installed a node"
+          ! git config --get-regexp '^(http\..*extraheader|url\..*insteadof|credential\.)' \
+            || fail "the checkout's git config holds credentials"
+
+  build:
+    name: Build
+    if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name != github.repository
+    runs-on: self-hosted
+    timeout-minutes: 10
+    steps:
+      - uses: livingdocsIO/actions/checkout@86efd8a9b04836f484d034ada991a77f8fb793a1
+      - name: Fixture
+        run: |
+          mkdir .fixture-build
+          printf 'FROM alpine:3.20\nARG GREETING\nRUN echo "$GREETING" > /greeting\n' > .fixture-build/Dockerfile
+      # Also the regression test for the provenance guard: the docker exporter
+      # refuses attestations, so this build fails if `load` stops forcing
+      # provenance off.
+      - uses: ./build
+        with:
+          context: .fixture-build
+          tags: actions-build-test:${{ github.run_id }}
+          build-args: GREETING=built by ./build
+          load: "true"
+      - name: The image was loaded
+        env:
+          IMAGE: actions-build-test:${{ github.run_id }}
+        run: test "$(docker run --rm "$IMAGE" cat /greeting)" = "built by ./build"
+
+      - name: The image says where it came from
+        env:
+          IMAGE: actions-build-test:${{ github.run_id }}
+          REPO_NAME: ${{ github.event.repository.name }}
+        run: |
+          label () { docker inspect -f "{{index .Config.Labels \"org.opencontainers.image.$1\"}}" "$IMAGE"; }
+          docker inspect -f '{{json .Config.Labels}}' "$IMAGE"
+          check () {
+            test "$(label "$1")" = "$2" \
+              || { echo "::error::$1 label is '$(label "$1")', want '$2'"; exit 1; }
+          }
+          check revision "$GITHUB_SHA"
+          check source "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
+          check title "$REPO_NAME"
+          check version "$GITHUB_RUN_ID"
+
+      - uses: ./build
+        with:
+          context: .fixture-build
+          tags: actions-build-test-oci:${{ github.run_id }}
+          provenance: "true"
+          build-args: GREETING=with provenance
+          outputs: type=oci,dest=/tmp/with-provenance.tar
+
+      - uses: ./build
+        with:
+          context: .fixture-build
+          tags: actions-build-test-oci:${{ github.run_id }}
+          build-args: GREETING=without provenance
+          outputs: type=oci,dest=/tmp/without-provenance.tar
+
+      - name: Provenance is off by default and off when asked
+        run: |
+          attested () {
+            dir=$(mktemp -d)
+            tar -xf "$1" -C "$dir"
+            echo "::group::$1"
+            jq -c . "$dir/index.json"
+            grep -rh 'mediaType' "$dir/blobs" | head -5
+            echo "::endgroup::"
+            grep -rq attestation-manifest "$dir/blobs"
+          }
+          attested /tmp/with-provenance.tar \
+            || { echo "::error::no attestation manifest in the default build"; exit 1; }
+          attested /tmp/without-provenance.tar \
+            && { echo "::error::attestation manifest despite provenance: false"; exit 1; }
+          echo "provenance present by default, absent when asked"
+
+  mkcert:
+    name: mkcert
+    if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name != github.repository
+    runs-on: self-hosted
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - id: certs
+        uses: ./mkcert
+        with:
+          domain: redis localhost
+          destination: ./redis-cert
+      - name: redis accepts the client certificate, and nothing without it
+        env:
+          DIRECTORY: ${{ steps.certs.outputs.directory }}
+          NAME: actions-mkcert-${{ github.run_id }}
+        run: |
+          fail() { echo "::error::$*"; exit 1; }
+          docker run -d --rm --name "$NAME" -v "$DIRECTORY:/certs:ro" redis:8-alpine \
+            redis-server --save "" --port 0 --tls-port 6379 \
+            --tls-ca-cert-file /certs/redis.ca.cert --tls-cert-file /certs/redis.cert --tls-key-file /certs/redis.key
+          trap 'docker rm -f "$NAME" > /dev/null' EXIT
+          ping() { docker exec "$NAME" redis-cli --tls -h localhost --cacert /certs/redis.ca.cert "$@" ping 2>&1; }
+          for _ in $(seq 20); do
+            test "$(ping --cert /certs/redis.client.cert --key /certs/redis.client.key)" = PONG && break
+            sleep 0.5
+          done
+          test "$(ping --cert /certs/redis.client.cert --key /certs/redis.client.key)" = PONG || fail "no PONG with the client certificate"
+          test "$(ping)" != PONG || fail "redis answered without a client certificate"
+
+  playwright:
+    name: playwright
+    if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name != github.repository
+    runs-on: self-hosted
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - id: tests
+        continue-on-error: true
+        uses: ./playwright
+        with:
+          prefix: e2e
+          image: mcr.microsoft.com/playwright:v1.63.0-noble
+          volumes: ./playwright/e2e:/work
+          options: --workdir /work
+          env: |
+            CI=1
+          command: bash -c "npm i --no-save --no-audit --no-fund @playwright/test@1.63.0 && npx playwright test"
+      - name: The failing test failed the step, and both of its attempts were uploaded
+        env:
+          GH_TOKEN: ${{ github.token }}
+          OUTCOME: ${{ steps.tests.outcome }}
+        run: |
+          fail() { echo "::error::$*"; exit 1; }
+          test "$OUTCOME" = failure || fail "the step did not fail with the tests, it was $OUTCOME"
+          names=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts?per_page=100" --jq '.artifacts[].name')
+          for retry in 0 1; do
+            echo "$names" | grep -Eq "^e2e-(attempt[0-9]+-)?chromium-checkout-pays-with-a-saved-card-[0-9a-f]{8}-retry$retry$" \
+              || fail "no artifact for retry $retry in: $names"
+          done
+          if echo "$names" | grep -q shows-the-cart; then fail "the passing test was uploaded"; fi
+
+  checkout:
+    name: Checkout and package.json
+    if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name != github.repository
+    runs-on: self-hosted
+    timeout-minutes: 10
+    steps:
+      - uses: livingdocsIO/actions/checkout@86efd8a9b04836f484d034ada991a77f8fb793a1
+      - name: Fixture
+        run: |
+          echo '{"name": "fixture", "version": "1.2.3", "release": {"branches": [{"name": "no-such-branch"}]}}' > package.json
+      - id: node
+        uses: ./setup-node
+      - id: again
+        uses: ./checkout
+        with:
+          path: ./again
+          ref-preference: |
+            ${{ fromJSON(steps.node.outputs.package-json).release.branches[0].name }}
+            ${{ github.ref_name }}
+            ${{ fromJSON(steps.node.outputs.package-json).release.branches[0].name }}
+
+      - name: The first existing branch was checked out, and package.json exported
+        env:
+          PICKED: ${{ steps.again.outputs.ref }}
+          WANT: ${{ github.ref_name }}
+          FROM_JSON: ${{ fromJSON(steps.node.outputs.package-json).release.branches[0].name }}
+        run: |
+          fail() { echo "::error::$*"; exit 1; }
+          test "$PICKED" = "$WANT" || fail "picked '$PICKED', want $WANT"
+          test "$(git -C again rev-parse HEAD)" = "$GITHUB_SHA" || fail "again/ is at $(git -C again rev-parse HEAD)"
+          test "$FROM_JSON" = no-such-branch || fail "package-json output gave '$FROM_JSON'"
+          test "$npm_package_name@$npm_package_version" = fixture@1.2.3 || fail "npm_package_* are '$npm_package_name@$npm_package_version'"
+          test "$npm_package_json" = "$GITHUB_WORKSPACE/package.json" || fail "npm_package_json is '$npm_package_json'"
+      - run: |
+          printf '# the release line\nv22  # not 24\n' > .nvmrc
+      - id: from-file
+        uses: ./setup-node
+        with:
+          node-version-file: .nvmrc
+      - name: The version came from .nvmrc
+        env:
+          INSTALLED: ${{ steps.from-file.outputs.node-version }}
+        run: |
+          case "$INSTALLED" in v22.*) ;; *) echo "::error::installed $INSTALLED, .nvmrc says 22"; exit 1 ;; esac
+          test "$(node --version)" = "$INSTALLED" || { echo "::error::node on PATH is $(node --version)"; exit 1; }
+
+  dependency-policy:
+    name: Dependency policy
+    if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name != github.repository
+    runs-on: self-hosted
+    timeout-minutes: 10
+    steps:
+      - uses: livingdocsIO/actions/checkout@86efd8a9b04836f484d034ada991a77f8fb793a1
+      - uses: ./setup-node
+      # A production and a dev dependency that both need node 24 of a package
+      # that supports 22, and the dev one is GPL. The policy sits where the
+      # action looks for it by default.
+      - name: Fixture
+        run: |
+          mkdir -p .fixture/node_modules/prod .fixture/node_modules/dev
+          jq -n '{name: "fixture", version: "1.0.0", engines: {node: ">=22"},
+                  dependencies: {prod: "1.0.0"}, devDependencies: {dev: "1.0.0"}}' > .fixture/package.json
+          jq -n --slurpfile root .fixture/package.json '{name: "fixture", lockfileVersion: 3, packages: {
+                  "": $root[0],
+                  "node_modules/prod": {version: "1.0.0", engines: {node: ">=24"}, license: "MIT"},
+                  "node_modules/dev": {version: "1.0.0", dev: true, engines: {node: ">=24"}, license: "GPL-3.0"}}}' \
+            > .fixture/package-lock.json
+          jq -n '{name: "prod", version: "1.0.0", license: "MIT"}' > .fixture/node_modules/prod/package.json
+          jq -n '{name: "dev", version: "1.0.0", license: "GPL-3.0"}' > .fixture/node_modules/dev/package.json
+          jq -n '{engines: {platforms: [{os: "linux", cpu: "x64"}, {os: "linux", cpu: "arm64"}]},
+                  licenses: {allow: ["MIT"]}}' > .github/dependency-policy.json
+          jq '.engines.exceptions = {prod: {node: ">=24", reason: "reviewed"}}' \
+            .github/dependency-policy.json > .fixture/excepted.json
+      - id: advisory
+        uses: ./dependency-policy
+        with:
+          check: engine
+          strict: "false"
+          working-directory: .fixture
+      - id: engines
+        continue-on-error: true
+        uses: ./dependency-policy
+        with:
+          check: engine
+          working-directory: .fixture
+      - id: excepted
+        uses: ./dependency-policy
+        with:
+          check: engine
+          config: .fixture/excepted.json
+          working-directory: .fixture
+      - id: licenses
+        continue-on-error: true
+        uses: ./dependency-policy
+        with:
+          check: license
+          working-directory: .fixture
+      # No check input runs engine,license. The exception covers prod, which
+      # leaves the dev engines finding, never blocking, and the dev GPL license.
+      - id: default
+        uses: ./dependency-policy
+        with:
+          config: .fixture/excepted.json
+          strict: "false"
+          working-directory: .fixture
+      - name: Only blocking findings failed a step
+        env:
+          ADVISORY: ${{ steps.advisory.outcome }} ${{ steps.advisory.outputs.violations }} ${{ steps.advisory.outputs.blocking }}
+          ENGINES: ${{ steps.engines.outcome }}
+          EXCEPTED: ${{ steps.excepted.outcome }} ${{ steps.excepted.outputs.violations }} ${{ steps.excepted.outputs.blocking }}
+          LICENSES: ${{ steps.licenses.outcome }}
+          DEFAULT: ${{ steps.default.outcome }} ${{ steps.default.outputs.violations }} ${{ steps.default.outputs.blocking }}
+        run: |
+          fail() { echo "::error::$*"; exit 1; }
+          test "$ADVISORY" = "success 2 1" || fail "strict false: '$ADVISORY', want 'success 2 1'"
+          test "$ENGINES" = failure || fail "the engine check was $ENGINES with a production violation"
+          test "$EXCEPTED" = "success 1 0" || fail "with the exception: '$EXCEPTED', want 'success 1 0'"
+          test "$LICENSES" = failure || fail "the license check was $LICENSES with a GPL dev dependency"
+          test "$DEFAULT" = "success 2 1" || fail "engine,license: '$DEFAULT', want 'success 2 1'"

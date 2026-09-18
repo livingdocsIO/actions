@@ -1,0 +1,59 @@
+name: Dependency policy
+description: >
+  Checks the dependencies against a policy file and reports every finding as an
+  annotation and in the job summary. `engine` checks that each dependency's
+  `engines.node` covers every Node version the package supports. `license`
+  checks that each installed dependency's license is on the allowlist or a
+  reviewed exception. Clones nothing: run it after the checkout, setup-node and
+  `npm ci`, which only `check: engine` can do without.
+
+inputs:
+  check:
+    description: >
+      Comma-separated checks to run, of `engine` and `license`. `engine`
+      reads package-lock.json only, `license` the installed tree with `npm query`
+    default: engine,license
+  config:
+    description: Policy file, relative to the workspace
+    default: .github/dependency-policy.json
+  strict:
+    description: >
+      `true` fails the step on blocking findings, `false` only annotates them.
+      A check that crashes fails the step either way
+    default: 'true'
+  working-directory:
+    description: Directory with package.json and package-lock.json
+    default: .
+
+outputs:
+  violations:
+    description: Number of findings
+    value: ${{ steps.check.outputs.violations }}
+  blocking:
+    description: >
+      Number of findings that fail the step when strict is true. Findings in
+      devDependencies never block the engines check
+    value: ${{ steps.check.outputs.blocking }}
+
+runs:
+  using: composite
+  steps:
+    - id: install
+      if: contains(inputs.check, 'engine')
+      shell: bash
+      run: |
+        set -euo pipefail
+        dir=$(mktemp -d "$RUNNER_TEMP/dependency-policy.XXXXXX")
+        cp "$GITHUB_ACTION_PATH/package.json" "$GITHUB_ACTION_PATH/package-lock.json" "$dir"
+        npm ci --prefix "$dir" --omit=dev --ignore-scripts --prefer-offline --no-audit --no-fund --loglevel=error
+        echo "dir=$dir" >> "$GITHUB_OUTPUT"
+
+    - id: check
+      shell: bash
+      working-directory: ${{ inputs.working-directory }}
+      env:
+        CHECK: ${{ inputs.check }}
+        CONFIG: ${{ inputs.config }}
+        STRICT: ${{ inputs.strict }}
+        DEPS_DIR: ${{ steps.install.outputs.dir }}
+      run: node "$GITHUB_ACTION_PATH/main.mjs"

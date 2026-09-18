@@ -1,0 +1,52 @@
+name: Container
+description: >
+  Runs a container on the job network and removes it in the post step. Use it
+  instead of `services:` when a service needs files from the checkout.
+
+inputs:
+  image:
+    description: Image to run
+    required: true
+  name:
+    description: Hostname on the network; defaults to the image name, e.g. redis for redis:8-alpine
+    default: ''
+  network:
+    description: Docker network to join; defaults to the job network
+    default: ''
+  ports:
+    description: Published ports as host:container, one per line
+    default: ''
+  volumes:
+    description: Mounts as host:container[:options], one per line
+    default: ''
+  env:
+    description: Environment variables as KEY=VALUE, one per line
+    default: ''
+  options:
+    description: More `docker run` options
+    default: ''
+  command:
+    description: Command and arguments for the image
+    default: ''
+  detach:
+    description: Run in the background; false waits for the container to exit
+    default: 'true'
+  stop-timeout:
+    description: >
+      With detach false, seconds a cancelled job's container has after its stop signal
+      before SIGKILL; the runner kills this step 10 s after cancelling it
+    default: '5'
+  logs:
+    description: Log lines to print before removing the container
+    default: '300'
+
+outputs:
+  id:
+    description: The container id
+  services:
+    description: The container in the same format as job.services, for wait-for-datastores
+
+runs:
+  using: node24
+  main: main.mjs
+  post: post.mjs

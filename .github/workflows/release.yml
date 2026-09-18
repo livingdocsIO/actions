@@ -1,0 +1,24 @@
+name: Release
+
+on:
+  push:
+    branches: [main, "v[0-9]*"]
+
+permissions:
+  contents: read
+
+jobs:
+  release:
+    name: Release
+    runs-on: self-hosted
+    timeout-minutes: 30
+    permissions:
+      actions: read
+      contents: write
+      issues: write
+      pull-requests: write
+    steps:
+      - uses: livingdocsIO/actions/checkout@86efd8a9b04836f484d034ada991a77f8fb793a1
+      - uses: ./wait-for-workflow
+        with: { workflow: test.yml }
+      - uses: ./relcut

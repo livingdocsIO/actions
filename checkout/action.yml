@@ -1,0 +1,87 @@
+name: Checkout
+description: >
+  actions/checkout for our self-hosted runners. It fetches all history and tags,
+  and does not keep credentials unless `persist-credentials` is true.
+
+inputs:
+  repository:
+    description: Repository as owner/name
+    default: ${{ github.repository }}
+  ref:
+    description: Branch, tag or SHA; empty uses the commit that started the run
+    default: ''
+  ref-preference:
+    description: Branches to try when `ref` is empty, one per line. The first that exists wins.
+    default: ''
+  permissions:
+    description: >
+      For another repository of the same owner: permissions, one per line, e.g.
+      `contents: write`. The token is kept in the clone so `git push` works.
+    default: ''
+  required:
+    description: >
+      false: do not fail when no token was created, set `granted` to false
+      instead
+    default: 'true'
+  clean:
+    description: Run git clean and git reset before fetching
+    default: 'false'
+  token:
+    description: Token used to fetch
+    default: ${{ github.token }}
+  path:
+    description: Directory to check out into
+    default: ''
+  fetch-depth:
+    description: Commits to fetch, 0 for all
+    default: '0'
+  fetch-tags:
+    description: Fetch tags even when fetch-depth is not 0
+    default: 'true'
+  persist-credentials:
+    description: Keep the token in the git config for later steps
+    default: 'false'
+  submodules:
+    description: true, false or recursive
+    default: 'false'
+  lfs:
+    description: Download Git LFS files
+    default: 'false'
+
+outputs:
+  ref:
+    description: The ref that was checked out
+    value: ${{ steps.resolve.outputs.ref }}
+  granted:
+    description: true when a token for `permissions` was created
+    value: ${{ steps.resolve.outputs.granted }}
+
+runs:
+  using: composite
+  steps:
+    - id: resolve
+      shell: bash
+      env:
+        REPOSITORY: ${{ inputs.repository }}
+        REF: ${{ inputs.ref }}
+        REF_PREFERENCE: ${{ inputs.ref-preference }}
+        TOKEN: ${{ inputs.token }}
+        OWN_TOKEN: ${{ inputs.token == github.token }}
+        DEST: ${{ inputs.path }}
+        PERMISSIONS: ${{ inputs.permissions }}
+        REQUIRED: ${{ inputs.required }}
+      run: '"$GITHUB_ACTION_PATH/resolve.sh"'
+
+    - if: steps.resolve.outputs.seeded != 'true'
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      with:
+        repository: ${{ inputs.repository }}
+        ref: ${{ steps.resolve.outputs.ref }}
+        clean: ${{ inputs.clean }}
+        token: ${{ inputs.token }}
+        path: ${{ inputs.path }}
+        fetch-depth: ${{ inputs.fetch-depth }}
+        fetch-tags: ${{ inputs.fetch-tags }}
+        persist-credentials: ${{ inputs.persist-credentials }}
+        submodules: ${{ inputs.submodules }}
+        lfs: ${{ inputs.lfs }}

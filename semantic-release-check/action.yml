@@ -1,0 +1,64 @@
+name: Semantic release check
+description: >
+  Shows which version a pull request would release. Fails on commits that are
+  not conventional commits, and on more than a patch release to a release
+  branch. Needs a checkout with `fetch-depth: 0`.
+
+inputs:
+  check-run-id:
+    description: Set to job.check_run_id to show the result in the check title
+    default: ''
+  path:
+    description: Path of the checkout
+    default: ${{ github.workspace }}
+  tag-prefix:
+    description: Text before the version in tags
+    default: v
+  conventional-commits:
+    description: >
+      `enforce` fails on bad commit messages, `warn` only annotates them
+    default: enforce
+  token:
+    description: Token to update the check run
+    default: ${{ github.token }}
+
+outputs:
+  conclusion:
+    description: success or failure
+    value: ${{ steps.check.outputs.conclusion }}
+  release:
+    description: major, minor or patch; empty for no release
+    value: ${{ steps.check.outputs.release }}
+  version:
+    description: The next version, e.g. v34.4.0; empty for no release
+    value: ${{ steps.check.outputs.version }}
+  title:
+    description: Short result
+    value: ${{ steps.check.outputs.title }}
+  summary:
+    description: Result details as markdown
+    value: ${{ steps.check.outputs.summary }}
+
+runs:
+  using: composite
+  steps:
+    - id: install
+      shell: bash
+      run: |
+        set -euo pipefail
+        dir=$(mktemp -d "$RUNNER_TEMP/semantic-release-check.XXXXXX")
+        cp "$GITHUB_ACTION_PATH/package.json" "$GITHUB_ACTION_PATH/package-lock.json" "$dir"
+        npm ci --prefix "$dir" --omit=dev --ignore-scripts --prefer-offline --no-audit --no-fund --loglevel=error
+        echo "dir=$dir" >> "$GITHUB_OUTPUT"
+
+    - id: check
+      shell: bash
+      env:
+        BASE_REF: ${{ github.base_ref }}
+        TOKEN: ${{ inputs.token }}
+        CHECK_RUN_ID: ${{ inputs.check-run-id }}
+        ANALYZER_DIR: ${{ steps.install.outputs.dir }}
+        REPO_PATH: ${{ inputs.path }}
+        TAG_PREFIX: ${{ inputs.tag-prefix }}
+        CONVENTIONAL_COMMITS: ${{ inputs.conventional-commits }}
+      run: node "$GITHUB_ACTION_PATH/check.mjs"

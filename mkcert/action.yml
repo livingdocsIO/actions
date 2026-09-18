@@ -1,0 +1,101 @@
+name: mkcert
+# The runner evaluates expressions in a description too; examples here never carry the braces.
+description: >
+  Creates a throwaway CA with a server and a client certificate, to test TLS.
+  The certificates expire after 30 days.
+
+inputs:
+  domain:
+    description: Names or IPs, space-separated; the first is used as file name prefix
+    default: localhost
+  destination:
+    description: Output directory, relative to the workspace
+    default: ./certs
+
+outputs:
+  directory:
+    description: Path of the output directory
+    value: ${{ steps.mkcert.outputs.directory }}
+  ca:
+    description: Path of the CA certificate
+    value: ${{ steps.mkcert.outputs.ca }}
+  cert:
+    description: Path of the server certificate
+    value: ${{ steps.mkcert.outputs.cert }}
+  key:
+    description: Path of the server key
+    value: ${{ steps.mkcert.outputs.key }}
+  client-cert:
+    description: Path of the client certificate
+    value: ${{ steps.mkcert.outputs.client-cert }}
+  client-key:
+    description: Path of the client key
+    value: ${{ steps.mkcert.outputs.client-key }}
+
+runs:
+  using: composite
+  steps:
+    - id: mkcert
+      shell: bash
+      env:
+        DOMAIN: ${{ inputs.domain }}
+        DESTINATION: ${{ inputs.destination }}
+      run: |
+        set -euo pipefail
+        read -ra domains <<< "$DOMAIN"
+        test "${#domains[@]}" -gt 0 || { echo "::error::domain is empty"; exit 1; }
+        mkdir -p "$DESTINATION"
+        directory=$(cd "$DESTINATION" && pwd)
+        prefix="$directory/${domains[0]}"
+
+        san=()
+        for name in "${domains[@]}"; do
+          if [[ $name =~ ^[0-9.]+$ || $name == *:* ]]; then san+=("IP:$name"); else san+=("DNS:$name"); fi
+        done
+
+        work=$(mktemp -d)
+        trap 'rm -rf "$work"' EXIT
+        leaf="basicConstraints = critical, CA:FALSE
+        keyUsage = critical, digitalSignature, keyEncipherment
+        subjectAltName = $(IFS=,; echo "${san[*]}")
+        authorityKeyIdentifier = keyid"
+        cat > "$work/openssl.cnf" <<EOF
+        [req]
+        distinguished_name = dn
+        [dn]
+        [ca]
+        basicConstraints = critical, CA:TRUE, pathlen:0
+        keyUsage = critical, keyCertSign, cRLSign
+        subjectKeyIdentifier = hash
+        [server]
+        $leaf
+        extendedKeyUsage = serverAuth
+        [client]
+        $leaf
+        extendedKeyUsage = clientAuth
+        EOF
+
+        key() { openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 -out "$1"; }
+        key "$work/ca.key"
+        openssl req -x509 -new -config "$work/openssl.cnf" -extensions ca -key "$work/ca.key" \
+          -subj "/CN=${domains[0]} throwaway CA" -days 30 -out "$prefix.ca.cert"
+
+        leaf() {
+          key "$2.key"
+          openssl req -new -config "$work/openssl.cnf" -key "$2.key" -subj "/CN=${domains[0]}" -out "$work/$1.csr"
+          openssl x509 -req -in "$work/$1.csr" -CA "$prefix.ca.cert" -CAkey "$work/ca.key" \
+            -set_serial "0x$(openssl rand -hex 16)" -days 30 \
+            -extfile "$work/openssl.cnf" -extensions "$1" -out "$2.cert"
+        }
+        leaf server "$prefix"
+        leaf client "$prefix.client"
+        chmod 644 "$prefix".*
+
+        {
+          echo "directory=$directory"
+          echo "ca=$prefix.ca.cert"
+          echo "cert=$prefix.cert"
+          echo "key=$prefix.key"
+          echo "client-cert=$prefix.client.cert"
+          echo "client-key=$prefix.client.key"
+        } >> "$GITHUB_OUTPUT"

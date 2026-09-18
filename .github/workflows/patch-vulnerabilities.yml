@@ -1,0 +1,28 @@
+name: Patch vulnerabilities
+
+# Weekly npm audit fix for the actions' own lockfiles, and the test bed of the
+# patch-vulnerabilities action: it runs the checked out tree, not a pin.
+on:
+  schedule:
+    - cron: "0 5 * * 1" # Mondays 05:00 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  patch:
+    name: Patch
+    runs-on: self-hosted
+    timeout-minutes: 15
+    steps:
+      # A push or pull request made with GITHUB_TOKEN starts no workflows, so
+      # the pull request's checks would never report.
+      - id: token
+        uses: livingdocsIO/actions/token@affab7d1b44619991fedb16d07e2ebf6cd8ef4e2
+        with: { repositories: livingdocsIO/actions, permissions: "contents: write, pull-requests: write" }
+      - uses: livingdocsIO/actions/checkout@affab7d1b44619991fedb16d07e2ebf6cd8ef4e2
+      - uses: ./setup-node
+      - uses: ./patch-vulnerabilities
+        with:
+          token: ${{ steps.token.outputs.token }}

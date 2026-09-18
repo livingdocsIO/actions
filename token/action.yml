@@ -1,0 +1,83 @@
+name: Token
+description: >
+  Reads the GitHub token the self-hosted runner created for this job. Only works
+  for push, dispatch and schedule runs on main or release-*. The "Set up runner"
+  log says why a token is missing.
+
+inputs:
+  repositories:
+    description: Repositories as owner/name, one per line
+    required: true
+  permissions:
+    description: >
+      Permissions, one per line, e.g. `contents: write`
+    required: true
+  required:
+    description: >
+      false: do not fail without a token, set `granted` to false instead
+    default: 'true'
+
+outputs:
+  token:
+    description: The token, or empty
+    value: ${{ steps.read.outputs.token }}
+  granted:
+    description: true when there is a token
+    value: ${{ steps.read.outputs.granted }}
+
+runs:
+  using: composite
+  steps:
+    - id: read
+      shell: bash
+      env:
+        REPOSITORIES: ${{ inputs.repositories }}
+        PERMISSIONS: ${{ inputs.permissions }}
+        REQUIRED: ${{ inputs.required }}
+      run: |
+        set -euo pipefail
+        # The file is named as the runner names it: the repository names,
+        # lowercase, sorted, joined with +, then a hash of the permissions as
+        # canonical JSON, so this step reads exactly the token its inputs
+        # describe. Read once: the file is moved aside, and a second reader
+        # of the same declaration fails the job.
+        name=$(printf '%s' "$REPOSITORIES" | tr ', ' '\n\n' | sed '/^$/d' | tr '[:upper:]' '[:lower:]' | sort -u | sed 's#.*/##' | paste -sd+ -)
+        perms=$(printf '%s' "$PERMISSIONS" | tr ',' '\n' | sed -E 's/^[[:space:]]+//; s/[[:space:]]+$//; /^$/d' \
+          | jq -Rn '[inputs | capture("^(?<k>[a-z_-]+):[[:space:]]*(?<v>read|write)$") | {key: (.k | gsub("-"; "_")), value: .v}] | from_entries' | jq -cS .)
+        name="$name-$(printf '%s' "$perms" | openssl dgst -sha256 | sed 's/.* //' | cut -c1-8)"
+        # gha-token hands the token out once; older runners left it in a file.
+        if command -v gha-token >/dev/null 2>&1; then
+          if token=$(gha-token get "$name" 2>"$RUNNER_TEMP/.gha-token.err"); then
+            echo "::add-mask::$token"
+            printf 'token=%s\ngranted=true\n' "$token" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          err=$(cat "$RUNNER_TEMP/.gha-token.err"); rm -f "$RUNNER_TEMP/.gha-token.err"
+          case "$err" in *"already read"*) echo "$err"; exit 1 ;; esac
+          if [ "$REQUIRED" = false ]; then
+            echo "::notice::token: the runner minted no token for $name ($PERMISSIONS); its \"Set up runner\" log says why. granted=false"
+            printf 'token=\ngranted=false\n' >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          echo "$err"
+          exit 1
+        fi
+        dir="${GHA_JOB_STATE_DIR:-$HOME/.gha}/tokens/github"
+        file="$dir/$name"
+        if [ -e "$dir/.consumed-$name" ]; then
+          echo "::error::token: the token for $name was already read by an earlier step of this job; a token is read once, by the step that declared it"
+          exit 1
+        fi
+        if [ ! -s "$file" ]; then
+          if [ "$REQUIRED" = false ]; then
+            echo "::notice::token: the runner minted no token for $name ($PERMISSIONS); its \"Set up runner\" log says why. granted=false"
+            printf 'token=\ngranted=false\n' >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          echo "::error::token: the runner minted no token for $name ($PERMISSIONS); its \"Set up runner\" log says why"
+          exit 1
+        fi
+        mv "$file" "$dir/.consumed-$name"
+        token=$(cat "$dir/.consumed-$name")
+        echo "::add-mask::$token"
+        printf 'token=%s\ngranted=true\n' "$token" >> "$GITHUB_OUTPUT"

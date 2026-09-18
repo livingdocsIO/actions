@@ -1,0 +1,147 @@
+import {spawnSync} from 'node:child_process'
+import {appendFileSync, cpSync, mkdirSync, mkdtempSync, readFileSync} from 'node:fs'
+import {homedir} from 'node:os'
+import {delimiter, join, resolve} from 'node:path'
+import {install, SetupError, writeNpmrc} from '../setup-node/install.mjs'
+import {
+  canRelease,
+  configFiles,
+  dryRunArgs,
+  githubToken,
+  localBins,
+  releasePlan
+} from './release.mjs'
+
+const input = (name) => (process.env[`INPUT_${name.toUpperCase()}`] ?? '').trim()
+const annotate = (level, message) =>
+  console.log(
+    `::${level}::semantic-release: ${message.replaceAll('%', '%25').replaceAll('\n', '%0A')}`
+  )
+const fail = (message) => {
+  annotate('error', message)
+  process.exit(1)
+}
+
+// Children get no inputs, runner credentials or NODE_OPTIONS. The id-token
+// variables stay for npm trusted publishing.
+const STRIPPED = [
+  'ACTIONS_RUNTIME_TOKEN',
+  'ACTIONS_RUNTIME_URL',
+  'ACTIONS_RESULTS_URL',
+  'ACTIONS_CACHE_URL',
+  'NODE_OPTIONS'
+]
+const env = {...process.env}
+for (const key of Object.keys(env)) {
+  if (key.startsWith('INPUT_') || STRIPPED.includes(key)) delete env[key]
+}
+const run = (cmd, args, opts = {}) => spawnSync(cmd, args, {env, encoding: 'utf8', ...opts})
+const version = (cmd) => {
+  const res = run(cmd, ['--version'])
+  return res.status === 0 ? res.stdout.trim() : undefined
+}
+
+function jobCanRelease() {
+  const node = version('node')
+  const npm = node && version('npm')
+  if (!npm) return false
+  console.log(`Job has node ${node}, npm ${npm}`)
+  return canRelease(node, npm)
+}
+
+const cwd = resolve(
+  process.env.GITHUB_WORKSPACE ?? process.cwd(),
+  input('working-directory') || '.'
+)
+
+const unsupported = configFiles(cwd)
+if (unsupported.length) {
+  fail(`${unsupported.join(', ')} is not supported, move the config to package.json \`release\``)
+}
+
+for (const bin of localBins(cwd)) {
+  annotate('warning', `npm will run with ${bin}; release in a job that installs no dependencies`)
+}
+
+let preset, args
+try {
+  const pkg = JSON.parse(readFileSync(join(cwd, 'package.json'), 'utf8'))
+  const plan = releasePlan(pkg.release, input('preset'))
+  for (const warning of plan.warnings) annotate('warning', warning)
+  preset = plan.preset
+  args = dryRunArgs(input('dry-run'))
+} catch (err) {
+  fail(err.message)
+}
+
+const nodeVersion = input('node-version')
+const scratch = mkdtempSync(join(process.env.RUNNER_TEMP, 'semantic-release.'))
+let nodeInstalled = false
+if (!nodeVersion && jobCanRelease()) {
+  console.log("Releasing with the job's node")
+} else {
+  if (!nodeVersion)
+    console.log(
+      'Installing node: semantic-release needs node ^22.14.0 || >=24.10.0 with npm >= 11.5.1'
+    )
+  const temp = join(scratch, 'setup-node')
+  mkdirSync(temp)
+  try {
+    const node = await install({nodeVersion, env: {...process.env, RUNNER_TEMP: temp}})
+    env.PATH = `${node.bin}${delimiter}${env.PATH}`
+    // A global npmrc the job already has, e.g. from setup-node, stays in effect.
+    const npmrc = writeNpmrc({...process.env, RUNNER_TEMP: temp})
+    if (npmrc) env.NPM_CONFIG_GLOBALCONFIG = npmrc
+  } catch (err) {
+    fail(err instanceof SetupError ? err.message : err.stack)
+  }
+  nodeInstalled = true
+}
+
+const dir = join(scratch, 'release')
+mkdirSync(dir)
+
+for (const entry of ['package.json', 'package-lock.json', 'presets', 'plugins']) {
+  cpSync(join(import.meta.dirname, entry), join(dir, entry), {recursive: true})
+}
+
+const started = Date.now()
+const flags = ['--ignore-scripts', '--prefer-offline', '--no-audit', '--no-fund']
+const opts = {cwd: dir, stdio: 'inherit'}
+
+// From inside dir, so the consumer's .npmrc is not read.
+if (run('npm', ['ci', '--omit=dev', ...flags], opts).status !== 0) fail('npm ci failed')
+
+const installed = JSON.parse(
+  readFileSync(join(dir, 'node_modules/semantic-release/package.json'), 'utf8')
+).version
+console.log(
+  `Installed semantic-release ${installed} in ${Math.round((Date.now() - started) / 1000)}s`
+)
+
+appendFileSync(
+  process.env.GITHUB_OUTPUT,
+  `node-installed=${nodeInstalled}\nnode-version=${version('node')}\nnpm-version=${version('npm')}\n`
+)
+
+env.GH_TOKEN = githubToken({
+  token: input('token'),
+  jobToken: input('job-token'),
+  stateDir: process.env.GHA_JOB_STATE_DIR || join(homedir(), '.gha'),
+  repository: process.env.GITHUB_REPOSITORY
+})
+if (!input('token') && env.GH_TOKEN === input('job-token'))
+  annotate('warning', 'no runner token for this repository; a tag pushed with the job token starts no tag workflow')
+console.log(`::add-mask::${env.GH_TOKEN}`)
+// semantic-release only puts these into push URLs, never the git config.
+env.GIT_CREDENTIALS = `x-access-token:${env.GH_TOKEN}`
+// No lifecycle script runs next to the tokens; plugins/prepack.cjs runs prepack without them.
+env.npm_config_ignore_scripts = 'true'
+
+if (preset) args.unshift('--extends', join(dir, 'presets', `${preset}.cjs`))
+
+// The action's own node, never one from PATH: this process holds the release token.
+const bin = join(dir, 'node_modules/semantic-release/bin/semantic-release.js')
+const release = run(process.execPath, [bin, ...args], {cwd, stdio: 'inherit'})
+if (release.error) fail(release.error.message)
+process.exit(release.status ?? 1)
