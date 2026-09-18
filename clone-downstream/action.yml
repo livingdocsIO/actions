@@ -1,0 +1,110 @@
+name: Clone downstream
+description: >
+  Clones the downstream repositories declared in livingdocs-integration.json,
+  each into its own directory beside the others, so an upstream job can run a
+  downstream's test suite against the upstream checkout.
+
+  The branch is the first of these that exists in the downstream: the branch
+  being built, the customBranches entry for the pull request's base branch, the
+  base branch itself, the declared defaultBranch, then master. Existence is a
+  git ls-remote, so this needs a token that can read the downstream, not one
+  with API scope.
+
+  On a push build there is no base branch, so the first and fourth candidates
+  are the ones that decide it: a downstream branch named like the branch being
+  built wins, otherwise the downstream's default branch.
+
+  Requires `jq` on the runner.
+
+inputs:
+  downstreams:
+    description: Names to clone from the integration file, whitespace-separated
+    required: true
+  token:
+    description: Token that can read the downstream repositories
+    required: true
+  path:
+    description: Directory to clone into; defaults to RUNNER_TEMP/downstream
+    default: ''
+  file:
+    description: Integration file, relative to the working directory
+    default: livingdocs-integration.json
+  ref:
+    description: The branch being built
+    default: ${{ github.ref_name }}
+  base-ref:
+    description: The pull request's base branch, empty on a push build
+    default: ${{ github.base_ref }}
+  depth:
+    description: Clone depth
+    default: '1'
+
+outputs:
+  path:
+    description: Directory the downstreams were cloned into
+    value: ${{ steps.clone.outputs.path }}
+
+runs:
+  using: composite
+  steps:
+    - id: clone
+      shell: bash
+      env:
+        DOWNSTREAMS: ${{ inputs.downstreams }}
+        TOKEN: ${{ inputs.token }}
+        DEST: ${{ inputs.path }}
+        FILE: ${{ inputs.file }}
+        REF: ${{ inputs.ref }}
+        BASE_REF: ${{ inputs.base-ref }}
+        DEPTH: ${{ inputs.depth }}
+      run: |
+        set -euo pipefail
+
+        dest=${DEST:-$RUNNER_TEMP/downstream}
+        mkdir -p "$dest"
+
+        if [ ! -f "$FILE" ]; then
+          echo "::error::clone-downstream: $FILE not found in $PWD"
+          exit 1
+        fi
+
+        # The token goes in the URL rather than a .netrc, and the remote is
+        # rewritten afterwards so it does not stay in the clone's git config.
+        auth_url () { echo "https://x-oauth-basic:${TOKEN}@github.com/$1.git"; }
+
+        has_branch () {
+          [ -n "$2" ] || return 1
+          git ls-remote --heads --exit-code "$(auth_url "$1")" "refs/heads/$2" >/dev/null 2>&1
+        }
+
+        for name in $DOWNSTREAMS; do
+          repo=$(jq -r --arg n "$name" '.[$n].repository // empty' "$FILE")
+          if [ -z "$repo" ]; then
+            echo "::error::clone-downstream: no downstream '$name' in $FILE"
+            exit 1
+          fi
+
+          default_branch=$(jq -r --arg n "$name" '.[$n].defaultBranch // "main"' "$FILE")
+          custom=$(jq -r --arg n "$name" --arg b "${BASE_REF:-}" \
+            '(.[$n].customBranches // {})[$b] // empty' "$FILE")
+
+          branch=''
+          for candidate in "$REF" "$custom" "${BASE_REF:-}" "$default_branch" master; do
+            if has_branch "$repo" "$candidate"; then
+              branch=$candidate
+              break
+            fi
+          done
+
+          if [ -z "$branch" ]; then
+            echo "::error::clone-downstream: no usable branch in $repo"
+            exit 1
+          fi
+
+          echo "clone-downstream: $repo -> $branch"
+          rm -rf "${dest:?}/$name"
+          git clone --quiet --depth "$DEPTH" --branch "$branch" "$(auth_url "$repo")" "$dest/$name"
+          git -C "$dest/$name" remote set-url origin "https://github.com/$repo"
+        done
+
+        echo "path=$dest" >> "$GITHUB_OUTPUT"
