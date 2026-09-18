@@ -5,12 +5,13 @@ description: >
   so one step covers both what `services:` started and what a `docker run -d`
   in an earlier step did.
 
-  The whole `services:` block is covered by default, without the caller naming
-  anything. Every published port becomes a TCP probe against 127.0.0.1, which is
+  Hand the whole `services:` block over with "services: toJSON(job.services)"
+  in an expression, and it is covered without naming anything in it. The caller
+  has to do that: the job context is not available to an action, not in a step
+  and not in an input default, where it fails the action's template validation
+  outright. Every published port becomes a TCP probe against 127.0.0.1, which is
   where a non-container job reaches them; the service container names resolve
-  only for container jobs. Check the step's log line for how many ports it
-  resolved — if the default ever comes back empty in a job that does declare
-  services, pass `services: ${{ toJSON(job.services) }}` explicitly.
+  only for container jobs.
 
   `endpoints` adds to that rather than replacing it. An endpoint with an http://
   or https:// scheme is probed with a GET and is ready on any 2xx, anything else
@@ -25,8 +26,8 @@ description: >
 
 inputs:
   services:
-    description: The job's service containers; defaults to all of them
-    default: ${{ toJSON(job.services) }}
+    description: The job's service containers, as toJSON(job.services)
+    default: '{}'
   endpoints:
     description: Extra endpoints to wait for, whitespace- or newline-separated
     default: ''
