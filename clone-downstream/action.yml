@@ -72,9 +72,19 @@ runs:
         # rewritten afterwards so it does not stay in the clone's git config.
         auth_url () { echo "https://x-oauth-basic:${TOKEN}@github.com/$1.git"; }
 
+        # ls-remote exits 2 when the branch is simply absent, and 128 when it
+        # could not talk to the repository at all. Collapsing those two into
+        # "not found" turns a bad token into "no usable branch", so anything
+        # that is not a clean absence stops the job with what git said.
         has_branch () {
           [ -n "$2" ] || return 1
-          git ls-remote --heads --exit-code "$(auth_url "$1")" "refs/heads/$2" >/dev/null 2>&1
+          local out status
+          out=$(GIT_TERMINAL_PROMPT=0 git ls-remote --heads --exit-code \
+            "$(auth_url "$1")" "refs/heads/$2" 2>&1) && return 0
+          status=$?
+          [ "$status" = 2 ] && return 1
+          echo "::error::clone-downstream: cannot read $1 (git exit $status): ${out//${TOKEN}/***}"
+          exit 1
         }
 
         for name in $DOWNSTREAMS; do
