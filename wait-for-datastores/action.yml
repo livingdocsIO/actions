@@ -1,0 +1,102 @@
+name: Wait for datastores
+description: >
+  Blocks until every datastore a job depends on accepts connections, then
+  returns. Probes the job's service containers and any extra endpoints given,
+  so one step covers both what `services:` started and what a `docker run -d`
+  in an earlier step did.
+
+  The whole `services:` block is covered by default, without the caller naming
+  anything. Every published port becomes a TCP probe against 127.0.0.1, which is
+  where a non-container job reaches them; the service container names resolve
+  only for container jobs. Check the step's log line for how many ports it
+  resolved — if the default ever comes back empty in a job that does declare
+  services, pass `services: ${{ toJSON(job.services) }}` explicitly.
+
+  `endpoints` adds to that rather than replacing it. An endpoint with an http://
+  or https:// scheme is probed with a GET and is ready on any 2xx, anything else
+  is host:port and is ready as soon as a TCP connect succeeds. Prefer the HTTP
+  form where the service has a readiness route — Elasticsearch binds 9200 well
+  before the cluster will answer a query, so `/_cluster/health` is a real check
+  and a TCP connect is close to none. To wait for one endpoint and nothing else,
+  pass `endpoints` alone.
+
+  Requires `jq` on the runner, which GitHub-hosted images and our self-hosted
+  runner image both ship.
+
+inputs:
+  services:
+    description: The job's service containers; defaults to all of them
+    default: ${{ toJSON(job.services) }}
+  endpoints:
+    description: Extra endpoints to wait for, whitespace- or newline-separated
+    default: ''
+  timeout:
+    description: Seconds to wait per endpoint before failing the step
+    default: '120'
+  interval:
+    description: Seconds between attempts
+    default: '2'
+
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        SERVICES: ${{ inputs.services }}
+        ENDPOINTS: ${{ inputs.endpoints }}
+        TIMEOUT: ${{ inputs.timeout }}
+        INTERVAL: ${{ inputs.interval }}
+      run: |
+        set -uo pipefail
+
+        probe () {
+          case "$1" in
+            http://*|https://*)
+              curl -fs -o /dev/null --max-time 5 "$1"
+              ;;
+            *)
+              # bash's /dev/tcp, so the runner image needs no netcat
+              (exec 3<>"/dev/tcp/${1%:*}/${1##*:}") 2>/dev/null
+              ;;
+          esac
+        }
+
+        targets=()
+        from_services=0
+
+        if [ -n "$SERVICES" ]; then
+          if ! ports=$(jq -r '.[]? | (.ports // {}) | .[]?' <<<"$SERVICES"); then
+            echo "::error::wait-for-datastores: services is not the JSON of job.services"
+            exit 1
+          fi
+          for port in $ports; do
+            targets+=("127.0.0.1:$port")
+            from_services=$((from_services + 1))
+          done
+        fi
+        echo "wait-for-datastores: $from_services port(s) from job.services"
+
+        # shellcheck disable=SC2206
+        targets+=($ENDPOINTS)
+
+        if [ ${#targets[@]} -eq 0 ]; then
+          echo "::error::wait-for-datastores: no services and no endpoints to wait for"
+          exit 1
+        fi
+
+        for target in "${targets[@]}"; do
+          deadline=$(( $(date +%s) + TIMEOUT ))
+          printf 'wait-for-datastores: %s ' "$target"
+          until probe "$target"; do
+            if [ "$(date +%s)" -ge "$deadline" ]; then
+              printf 'TIMEOUT after %ss\n' "$TIMEOUT"
+              echo "::error::wait-for-datastores: $target did not become ready within ${TIMEOUT}s"
+              exit 1
+            fi
+            printf '.'
+            sleep "$INTERVAL"
+          done
+          printf 'OK\n'
+        done
+
+        echo "wait-for-datastores: all endpoints ready"
