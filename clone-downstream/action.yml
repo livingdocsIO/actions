@@ -68,11 +68,20 @@ runs:
           exit 1
         fi
 
-        # x-access-token is the username GitHub wants for both App installation
-        # tokens and PATs; the plugin this replaces used x-oauth-basic in a
-        # .netrc, which this token is refused under. The remote is rewritten
-        # after cloning so the token does not stay in the clone's git config.
-        auth_url () { echo "https://x-access-token:${TOKEN}@github.com/$1.git"; }
+        # Credentials go in a .netrc rather than the URL. git enables curl's
+        # netrc handling, so this is what the plugin this replaces used, with
+        # this same token. Putting the token in the URL instead is refused —
+        # userinfo is far less forgiving than a netrc line about whatever the
+        # secret carries around it.
+        auth_home="$RUNNER_TEMP/clone-downstream-auth"
+        trap 'rm -rf "$auth_home"' EXIT
+        rm -rf "$auth_home"
+        mkdir -p "$auth_home"
+        chmod 700 "$auth_home"
+        printf 'machine github.com\nlogin x-oauth-basic\npassword %s\n' "$TOKEN" > "$auth_home/.netrc"
+        chmod 600 "$auth_home/.netrc"
+
+        repo_url () { echo "https://github.com/$1.git"; }
 
         # ls-remote exits 2 when the branch is simply absent, and 128 when it
         # could not talk to the repository at all. Collapsing those two into
@@ -81,8 +90,8 @@ runs:
         has_branch () {
           [ -n "$2" ] || return 1
           local out status
-          out=$(GIT_TERMINAL_PROMPT=0 git ls-remote --heads --exit-code \
-            "$(auth_url "$1")" "refs/heads/$2" 2>&1) && return 0
+          out=$(HOME="$auth_home" GIT_TERMINAL_PROMPT=0 git ls-remote --heads --exit-code \
+            "$(repo_url "$1")" "refs/heads/$2" 2>&1) && return 0
           status=$?
           [ "$status" = 2 ] && return 1
           echo "::error::clone-downstream: cannot read $1 (git exit $status): ${out//${TOKEN}/***}"
@@ -115,8 +124,8 @@ runs:
 
           echo "clone-downstream: $repo -> $branch"
           rm -rf "${dest:?}/$name"
-          git clone --quiet --depth "$DEPTH" --branch "$branch" "$(auth_url "$repo")" "$dest/$name"
-          git -C "$dest/$name" remote set-url origin "https://github.com/$repo"
+          HOME="$auth_home" GIT_TERMINAL_PROMPT=0 \
+            git clone --quiet --depth "$DEPTH" --branch "$branch" "$(repo_url "$repo")" "$dest/$name"
         done
 
         echo "path=$dest" >> "$GITHUB_OUTPUT"
