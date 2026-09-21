@@ -21,8 +21,8 @@ description: >
   reads e.g. "Successful in 9s — v34.4.0 (minor release)". The job context is
   not available to an action, so the caller has to pass it.
 
-  The analyzer is installed once per lockfile into RUNNER_TOOL_CACHE, which
-  our self-hosted runners keep per slot.
+  The analyzer is installed per job into RUNNER_TEMP, never into a cache a
+  later job would run it from.
 
   Permissions: `checks: write` for `check-run-id`. Runs on pull_request events
   only and requires Node.js 20.8.1 or later, npm and git on the runner.
@@ -71,15 +71,9 @@ runs:
       shell: bash
       run: |
         set -euo pipefail
-        key=$(sha256sum < "$GITHUB_ACTION_PATH/package-lock.json" | cut -c1-16)
-        dir="${RUNNER_TOOL_CACHE:-$RUNNER_TEMP}/semantic-release-check/$key"
-        if [ ! -d "$dir/node_modules" ]; then
-          mkdir -p "${dir%/*}"
-          tmp=$(mktemp -d "$dir.XXXXXX")
-          cp "$GITHUB_ACTION_PATH/package.json" "$GITHUB_ACTION_PATH/package-lock.json" "$tmp"
-          npm ci --prefix "$tmp" --omit=dev --ignore-scripts --no-audit --no-fund --loglevel=error
-          mv -T "$tmp" "$dir" 2>/dev/null || rm -rf "$tmp"
-        fi
+        dir=$(mktemp -d "$RUNNER_TEMP/semantic-release-check.XXXXXX")
+        cp "$GITHUB_ACTION_PATH/package.json" "$GITHUB_ACTION_PATH/package-lock.json" "$dir"
+        npm ci --prefix "$dir" --omit=dev --ignore-scripts --prefer-offline --no-audit --no-fund --loglevel=error
         echo "dir=$dir" >> "$GITHUB_OUTPUT"
 
     - id: check
