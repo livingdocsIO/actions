@@ -1,0 +1,11 @@
+{
+  "name": "semantic-release-check",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test"
+  },
+  "dependencies": {
+    "@semantic-release/commit-analyzer": "12.0.0"
+  }
+}

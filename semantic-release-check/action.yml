@@ -1,0 +1,84 @@
+name: Semantic release check
+description: >
+  Names the version the pull request would release once merged, and fails it
+  when it targets a release branch and would make more than a patch release.
+  The release type comes from @semantic-release/commit-analyzer, the same
+  version and rules the livingdocs/semantic-release image releases with, so
+  this check and the release cannot disagree.
+
+  Like semantic-release, the last release is the highest version tag merged
+  into the base branch, and the release is made of every commit since that
+  the pull request's merge commit brings along, so unreleased commits already
+  on the base branch count too. That needs the default pull_request checkout
+  with full history and tags: actions/checkout with `fetch-depth: 0`.
+
+  With `check-run-id` set to the caller's job.check_run_id, the verdict becomes
+  the title and summary of that job's check, so the pull request's checks list
+  reads e.g. "Successful in 9s — v34.4.0 (minor release)". The job context is
+  not available to an action, so the caller has to pass it.
+
+  The analyzer is installed once per lockfile into RUNNER_TOOL_CACHE, which
+  our self-hosted runners keep per slot.
+
+  Permissions: `checks: write` for `check-run-id`. Runs on pull_request events
+  only and requires Node.js 20.8.1 or later, npm and git on the runner.
+
+inputs:
+  check-run-id:
+    description: The calling job's job.check_run_id; empty leaves the check run alone
+    default: ''
+  path:
+    description: The checkout to read tags and commits from
+    default: ${{ github.workspace }}
+  tag-prefix:
+    description: What precedes the version in a release tag, as semantic-release's tagFormat
+    default: v
+  token:
+    description: Token to write the check run
+    default: ${{ github.token }}
+
+outputs:
+  conclusion:
+    description: success or failure
+    value: ${{ steps.check.outputs.conclusion }}
+  release:
+    description: major, minor or patch; empty when nothing would be released
+    value: ${{ steps.check.outputs.release }}
+  version:
+    description: The tag the release would get, e.g. v34.4.0; empty when nothing would be released
+    value: ${{ steps.check.outputs.version }}
+  title:
+    description: One-line verdict, as a check run's output.title
+    value: ${{ steps.check.outputs.title }}
+  summary:
+    description: Markdown details, as a check run's output.summary
+    value: ${{ steps.check.outputs.summary }}
+
+runs:
+  using: composite
+  steps:
+    - id: install
+      shell: bash
+      run: |
+        set -euo pipefail
+        key=$(sha256sum < "$GITHUB_ACTION_PATH/package-lock.json" | cut -c1-16)
+        dir="${RUNNER_TOOL_CACHE:-$RUNNER_TEMP}/semantic-release-check/$key"
+        if [ ! -d "$dir/node_modules" ]; then
+          mkdir -p "${dir%/*}"
+          tmp=$(mktemp -d "$dir.XXXXXX")
+          cp "$GITHUB_ACTION_PATH/package.json" "$GITHUB_ACTION_PATH/package-lock.json" "$tmp"
+          npm ci --prefix "$tmp" --omit=dev --ignore-scripts --no-audit --no-fund --loglevel=error
+          mv -T "$tmp" "$dir" 2>/dev/null || rm -rf "$tmp"
+        fi
+        echo "dir=$dir" >> "$GITHUB_OUTPUT"
+
+    - id: check
+      shell: bash
+      env:
+        BASE_REF: ${{ github.base_ref }}
+        TOKEN: ${{ inputs.token }}
+        CHECK_RUN_ID: ${{ inputs.check-run-id }}
+        ANALYZER_DIR: ${{ steps.install.outputs.dir }}
+        REPO_PATH: ${{ inputs.path }}
+        TAG_PREFIX: ${{ inputs.tag-prefix }}
+      run: node "$GITHUB_ACTION_PATH/check.mjs"
