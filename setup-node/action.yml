@@ -1,0 +1,82 @@
+name: Setup Node
+description: >
+  Puts Node.js on PATH and sets our npm defaults for the rest of the job.
+
+  The runner keeps a tool cache per slot. When it already holds a version that
+  matches `node-version`, its bin directory goes onto PATH directly and
+  actions/setup-node does not run at all, so the job has no post step for it
+  either. Otherwise actions/setup-node resolves and downloads the version into
+  that cache, and the next job on the slot takes the fast path.
+
+  Like actions/setup-node without `check-latest`, a cached version is used even
+  when a newer patch exists; the weekly tool cache prune moves slots forward.
+
+  Aliases such as `lts/*`, `latest` or `node` always go through
+  actions/setup-node, which resolves them over the network on every run.
+
+  The npm defaults are only set when the job does not set them already:
+  NPM_CONFIG_LOGLEVEL=warn, matching our node images, and no audit, fund or
+  update-notifier requests during installs.
+
+inputs:
+  node-version:
+    description: Version spec, e.g. 24, 24.21 or lts/*
+    default: '24'
+
+outputs:
+  node-version:
+    description: The installed Node.js version
+    value: ${{ steps.version.outputs.node-version }}
+
+runs:
+  using: composite
+  steps:
+    - id: cached
+      shell: bash
+      env:
+        SPEC: ${{ inputs.node-version }}
+      run: |
+        set -euo pipefail
+        if [[ ! "$SPEC" =~ ^v?[0-9]+(\.[0-9]+){0,2}$ ]]; then
+          exit 0
+        fi
+        spec=${SPEC#v}
+        case "$RUNNER_ARCH" in
+          X64) arch=x64 ;;
+          ARM64) arch=arm64 ;;
+          *) exit 0 ;;
+        esac
+        root="$RUNNER_TOOL_CACHE/node"
+        [ -d "$root" ] || exit 0
+        version=$(ls "$root" | while read -r v; do
+          if [[ "$v" == "$spec" || "$v" == "$spec".* ]] && [ -f "$root/$v/$arch.complete" ]; then
+            echo "$v"
+          fi
+        done | sort -V | tail -1)
+        [ -n "$version" ] || exit 0
+        echo "Found in cache @ $root/$version/$arch"
+        echo "$root/$version/$arch/bin" >> "$GITHUB_PATH"
+        echo "hit=true" >> "$GITHUB_OUTPUT"
+
+    - if: steps.cached.outputs.hit != 'true'
+      uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+      with:
+        node-version: ${{ inputs.node-version }}
+        package-manager-cache: false
+
+    - id: version
+      shell: bash
+      run: |
+        set -euo pipefail
+        defaults=(
+          NPM_CONFIG_LOGLEVEL=warn
+          NPM_CONFIG_AUDIT=false
+          NPM_CONFIG_FUND=false
+          NPM_CONFIG_UPDATE_NOTIFIER=false
+        )
+        for pair in "${defaults[@]}"; do
+          name=${pair%%=*}
+          [ -n "${!name:-}" ] || echo "$pair" >> "$GITHUB_ENV"
+        done
+        echo "node $(node --version), npm $(npm --version)"
+        echo "node-version=$(node --version)" >> "$GITHUB_OUTPUT"
