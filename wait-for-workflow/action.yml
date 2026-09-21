@@ -1,0 +1,93 @@
+name: Wait for workflow
+description: >
+  Blocks until another workflow's run for the same commit has completed, and
+  fails unless it succeeded. With `job` set, only that job of the run counts,
+  so a release can depend on the unit tests without also waiting for slower
+  or flakier jobs in the same workflow.
+
+  This is the push-triggered stand-in for `on: workflow_run`. Our self-hosted
+  runners mint the release App token only for push, workflow_dispatch and
+  schedule events, and a workflow_run run sees the default branch in
+  GITHUB_REF, so semantic-release could neither push a tag nor tell a
+  release-* branch apart from main.
+
+  The run is looked up by commit and event, and the latest attempt of it is
+  read, so re-running the awaited workflow while this waits is picked up. A
+  run that already failed stays failed here; re-run this job after it.
+
+  The calling job needs `actions: read`. Requires `curl` and `jq` on the
+  runner.
+
+inputs:
+  workflow:
+    description: File name of the workflow to wait for, e.g. test.yml
+    required: true
+  job:
+    description: Name of the one job in that workflow to wait for; empty waits for the whole run
+    default: ''
+  sha:
+    description: Commit whose run to wait for
+    default: ${{ github.sha }}
+  event:
+    description: Event that triggered the awaited run
+    default: ${{ github.event_name }}
+  token:
+    description: Token with actions read access to this repository
+    default: ${{ github.token }}
+  interval:
+    description: Seconds between polls
+    default: '20'
+
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        WORKFLOW: ${{ inputs.workflow }}
+        JOB: ${{ inputs.job }}
+        SHA: ${{ inputs.sha }}
+        EVENT: ${{ inputs.event }}
+        TOKEN: ${{ inputs.token }}
+        INTERVAL: ${{ inputs.interval }}
+      run: |
+        set -euo pipefail
+
+        # The bearer goes through stdin, never argv, where every process on the
+        # runner could read it from /proc.
+        api () {
+          printf 'header = "Authorization: Bearer %s"\n' "$TOKEN" \
+            | curl -fsS --retry 3 -K - \
+              -H "Accept: application/vnd.github+json" \
+              -H "X-GitHub-Api-Version: 2022-11-28" \
+              "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/$1"
+        }
+
+        label=$WORKFLOW${JOB:+ / $JOB}
+        echo "wait-for-workflow: waiting for $label on $SHA"
+
+        while :; do
+          run=$(api "actions/workflows/$WORKFLOW/runs?head_sha=$SHA&event=$EVENT&per_page=1" \
+            | jq -r '.workflow_runs[0].id // empty')
+
+          result=''
+          if [ -z "$run" ]; then
+            :
+          elif [ -z "$JOB" ]; then
+            result=$(api "actions/runs/$run" | jq -r '"\(.status) \(.conclusion)"')
+          else
+            result=$(api "actions/runs/$run/jobs?filter=latest&per_page=100" \
+              | jq -r --arg j "$JOB" '.jobs[] | select(.name == $j) | "\(.status) \(.conclusion)"')
+          fi
+
+          case "$result" in
+            "completed success")
+              echo "wait-for-workflow: $label succeeded in run $run"
+              exit 0
+              ;;
+            completed*)
+              echo "::error::wait-for-workflow: $label concluded ${result#completed } in run $run"
+              exit 1
+              ;;
+          esac
+          sleep "$INTERVAL"
+        done
