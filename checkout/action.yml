@@ -1,0 +1,56 @@
+name: Checkout
+description: >
+  actions/checkout with the defaults our self-hosted runners want.
+
+  The runner seeds every workspace with the full history from the host's git
+  mirror before the first step. Upstream's `fetch-depth: 1` then turns that
+  seeded clone shallow again, so full history and tags are the default here:
+  with the seed in place they cost only the delta from GitHub.
+
+  Credentials are not persisted by default. A step that pushes sets
+  `persist-credentials: true`; everything else, including the dependency
+  installs that follow, finds no token in the workspace's git config.
+
+inputs:
+  repository:
+    description: Repository to check out, owner/name
+    default: ${{ github.repository }}
+  ref:
+    description: Branch, tag or SHA; empty checks out the commit that triggered the run
+    default: ''
+  token:
+    description: Token used to fetch
+    default: ${{ github.token }}
+  path:
+    description: Directory under GITHUB_WORKSPACE to check out into
+    default: ''
+  fetch-depth:
+    description: Commits to fetch, 0 for all history
+    default: '0'
+  fetch-tags:
+    description: Fetch tags even when fetch-depth is not 0
+    default: 'true'
+  persist-credentials:
+    description: Leave the token in the local git config for later steps
+    default: 'false'
+  submodules:
+    description: true, false or recursive
+    default: 'false'
+  lfs:
+    description: Download Git LFS files
+    default: 'false'
+
+runs:
+  using: composite
+  steps:
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      with:
+        repository: ${{ inputs.repository }}
+        ref: ${{ inputs.ref }}
+        token: ${{ inputs.token }}
+        path: ${{ inputs.path }}
+        fetch-depth: ${{ inputs.fetch-depth }}
+        fetch-tags: ${{ inputs.fetch-tags }}
+        persist-credentials: ${{ inputs.persist-credentials }}
+        submodules: ${{ inputs.submodules }}
+        lfs: ${{ inputs.lfs }}
