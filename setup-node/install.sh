@@ -4,16 +4,22 @@
 #
 # The host cache (github-actions-self-hosted host/bin/gha-node-cache.sh) is
 # mounted read-only and owned by a uid no container maps, so no job can alter a
-# build another job will run. It also carries the release index, refreshed by
+# build another job will run. It also carries the release indexes, refreshed by
 # the host every hour, so resolving a version costs no request. Nothing here
-# writes to a cache that outlives the job: the runner's tool cache is shared
-# with later jobs of the slot and writable by this one, so a build missing from
-# the host cache is downloaded, checked against SHASUMS256.txt, and unpacked
-# into RUNNER_TEMP.
+# writes to a cache that outlives the job: a build missing from the host cache
+# is downloaded, checked against SHASUMS256.txt, and unpacked into RUNNER_TEMP.
+#
+# A `-pc` suffix, as in `24-pc` or `lts-pc`, resolves against the
+# pointer-compression builds alone. Without NODE_VERSION the newest LTS is
+# taken, as its pointer-compression build on x64 when unofficial-builds has
+# that exact version. Any other version gets the regular build.
 set -euo pipefail
 
 trusted=${NODE_CACHE_DIR:-/opt/gha/node-cache}
 spec=${NODE_VERSION#v}
+pointer_compression=false
+[ -z "$spec" ] && pointer_compression=auto
+case "$spec" in *-pc) spec=${spec%-pc}; pointer_compression=true ;; esac
 case "$spec" in
   '' | lts | lts/\*) spec=lts ;;
   latest | current | node) spec=latest ;;
@@ -25,47 +31,75 @@ case "${RUNNER_OS:-Linux}/${RUNNER_ARCH:-X64}" in
   *) echo "::error::setup-node: unsupported runner ${RUNNER_OS:-?}/${RUNNER_ARCH:-?}"; exit 1 ;;
 esac
 
-if [ "${POINTER_COMPRESSION:-false}" = true ]; then
-  if [ "$arch" != x64 ]; then
+if [ "$arch" != x64 ]; then
+  if [ "$pointer_compression" = true ]; then
     echo "::error::setup-node: the pointer-compression build exists for x64 only"
     exit 1
   fi
-  base=https://unofficial-builds.nodejs.org/download/release
-  flavor=linux-x64-pointer-compression
-  variant=x64-pointer-compression
+  pointer_compression=false
+fi
+
+OFFICIAL=https://nodejs.org/dist
+UNOFFICIAL=https://unofficial-builds.nodejs.org/download/release
+PC_VARIANT=x64-pointer-compression
+
+base_of() { [ "$1" = "$PC_VARIANT" ] && echo "$UNOFFICIAL" || echo "$OFFICIAL"; }
+
+# Prints the path of the variant's release index, fetching it unless the host
+# cache has one.
+index_of() {
+  local cached="$trusted/index-$1.json" fetched="$RUNNER_TEMP/node-index-$1.json"
+  if [ -s "$cached" ]; then
+    echo "$cached"
+  elif [ -s "$fetched" ] || curl -fsS --retry 2 --max-time 30 -o "$fetched" "$(base_of "$1")/index.json"; then
+    echo "$fetched"
+  else
+    return 1
+  fi
+}
+
+# The newest version in the index matching $spec that has a build of $2.
+resolve() {
+  jq -r --arg flavor "linux-$2" --arg spec "$spec" '
+    [.[] | select(.files | index($flavor))
+      | select(
+          if $spec == "lts" then .lts != false
+          elif $spec == "latest" then true
+          elif ($spec | startswith("lts/")) then (.lts | tostring | ascii_downcase) == ($spec | ltrimstr("lts/") | ascii_downcase)
+          else (.version | ltrimstr("v")) as $v | $v == $spec or ($v | startswith($spec + "."))
+          end)
+      | .version | ltrimstr("v")][0] // empty' "$1"
+}
+
+has_build() {
+  jq -e --arg flavor "linux-$2" --arg v "v$3" 'any(.[]; .version == $v and (.files | index($flavor)))' "$1" >/dev/null
+}
+
+if [ "$pointer_compression" = true ]; then
+  variant=$PC_VARIANT
+  index=$(index_of "$variant") || { echo "::error::setup-node: could not fetch $UNOFFICIAL/index.json"; exit 1; }
+  version=$(resolve "$index" "$variant")
 else
-  base=https://nodejs.org/dist
-  flavor=linux-$arch
   variant=$arch
+  index=$(index_of "$variant") || { echo "::error::setup-node: could not fetch $OFFICIAL/index.json"; exit 1; }
+  version=$(resolve "$index" "$variant")
+  if [ -n "$version" ] && [ "$pointer_compression" = auto ] \
+    && pc_index=$(index_of "$PC_VARIANT") && has_build "$pc_index" "$PC_VARIANT" "$version"; then
+    variant=$PC_VARIANT
+  fi
 fi
-
-index="$trusted/index-$variant.json"
-if [ ! -s "$index" ]; then
-  index="$RUNNER_TEMP/node-index-$variant.json"
-  curl -fsS --retry 2 --max-time 30 -o "$index" "$base/index.json" \
-    || { echo "::error::setup-node: could not fetch $base/index.json"; exit 1; }
-fi
-
-version=$(jq -r --arg flavor "$flavor" --arg spec "$spec" '
-  [.[] | select(.files | index($flavor))
-    | select(
-        if $spec == "lts" then .lts != false
-        elif $spec == "latest" then true
-        elif ($spec | startswith("lts/")) then (.lts | tostring | ascii_downcase) == ($spec | ltrimstr("lts/") | ascii_downcase)
-        else (.version | ltrimstr("v")) as $v | $v == $spec or ($v | startswith($spec + "."))
-        end)
-    | .version | ltrimstr("v")][0] // empty' "$index")
 if [ -z "$version" ]; then
-  echo "::error::setup-node: no $flavor build matches '${NODE_VERSION:-lts}'"
+  echo "::error::setup-node: no linux-$variant build matches '${NODE_VERSION:-lts}'"
   exit 1
 fi
 
+base=$(base_of "$variant")
 dir="$trusted/node/$version/$variant"
 if [ -f "$dir.complete" ]; then
-  echo "Using node $version from the host cache"
+  echo "Using node $version ($variant) from the host cache"
 else
   dir="$RUNNER_TEMP/node/$version/$variant"
-  file="node-v$version-$flavor.tar.gz"
+  file="node-v$version-linux-$variant.tar.gz"
   tmp=$(mktemp -d "$RUNNER_TEMP/setup-node.XXXXXX")
   curl -fsS --retry 2 --max-time 300 -o "$tmp/$file" "$base/v$version/$file"
   curl -fsS --retry 2 --max-time 30 "$base/v$version/SHASUMS256.txt" | grep "  $file\$" \
@@ -73,11 +107,12 @@ else
   mkdir -p "$dir"
   tar -xzf "$tmp/$file" -C "$dir" --strip-components=1
   rm -rf "$tmp"
-  echo "Downloaded node $version, not in the host cache"
+  echo "Downloaded node $version ($variant), not in the host cache"
 fi
 
 echo "$dir/bin" >> "$GITHUB_PATH"
 echo "node-version=v$version" >> "$GITHUB_OUTPUT"
+echo "pointer-compression=$([ "$variant" = "$PC_VARIANT" ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
 echo "node v$version, npm $(PATH="$dir/bin:$PATH" npm --version)"
 
 for pair in NPM_CONFIG_LOGLEVEL=warn NPM_CONFIG_AUDIT=false NPM_CONFIG_FUND=false NPM_CONFIG_UPDATE_NOTIFIER=false; do

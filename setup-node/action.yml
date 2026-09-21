@@ -2,10 +2,17 @@ name: Setup Node
 description: >
   Puts Node.js on PATH and sets our npm defaults for the rest of the job.
 
-  Without `node-version` it takes the newest LTS release. A version is resolved
-  against the Node.js release index: `24` is the newest 24.x, `lts` or `lts/*`
-  the newest LTS, `lts/krypton` the newest of that line, `latest` the newest
-  release.
+  A version is resolved against the Node.js release index: `24` is the newest
+  24.x, `lts` or `lts/*` the newest LTS, `lts/krypton` the newest of that line,
+  `latest` the newest release. A `-pc` suffix, as in `24-pc` or `lts-pc`,
+  selects the linux-x64 build with V8 pointer compression from
+  unofficial-builds.nodejs.org instead, the newest one matching.
+
+  Without `node-version` it takes the newest LTS release, and on x64 its
+  pointer-compression build when unofficial-builds has exactly that version.
+  Pointer compression roughly halves the V8 heap, but limits each heap to 4 GB,
+  and addons that use the V8 API directly instead of N-API have to be compiled
+  against it. Name a version, e.g. `lts`, to get the regular build.
 
   On our self-hosted runners the build and the index come from the host's node
   cache, which the host refreshes every hour and mounts read-only, so resolving
@@ -15,11 +22,6 @@ description: >
   runner's tool cache is deliberately never used: it outlives the job and is
   writable by it. actions/setup-node is not involved, so there is no post step.
 
-  With `pointer-compression: true` the linux-x64 pointer-compression build from
-  unofficial-builds.nodejs.org is used instead. It limits each V8 heap to 4 GB,
-  and addons that use the V8 API directly instead of N-API have to be compiled
-  against it.
-
   The npm defaults are only set when the job does not set them already:
   NPM_CONFIG_LOGLEVEL=warn, matching our node images, and no audit, fund or
   update-notifier requests during installs.
@@ -28,16 +30,19 @@ description: >
 
 inputs:
   node-version:
-    description: Version spec, e.g. 24, 24.21, lts, lts/krypton or latest; empty takes the newest LTS
+    description: >
+      Version spec, e.g. 24, 24.21, lts, lts/krypton or latest, with a -pc suffix
+      for the pointer-compression build; empty takes the newest LTS, with pointer
+      compression on x64 where available
     default: ''
-  pointer-compression:
-    description: Use the x64 glibc build with V8 pointer compression from unofficial-builds.nodejs.org
-    default: 'false'
 
 outputs:
   node-version:
     description: The installed Node.js version, e.g. v24.21.0
     value: ${{ steps.install.outputs.node-version }}
+  pointer-compression:
+    description: true when the installed build uses V8 pointer compression
+    value: ${{ steps.install.outputs.pointer-compression }}
 
 runs:
   using: composite
@@ -46,5 +51,4 @@ runs:
       shell: bash
       env:
         NODE_VERSION: ${{ inputs.node-version }}
-        POINTER_COMPRESSION: ${{ inputs.pointer-compression }}
       run: '"$GITHUB_ACTION_PATH/install.sh"'
