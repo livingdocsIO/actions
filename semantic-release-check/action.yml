@@ -12,6 +12,10 @@ description: >
   on the base branch count too. That needs the default pull_request checkout
   with full history and tags: actions/checkout with `fetch-depth: 0`.
 
+  Every commit the pull request itself adds has to be a conventional commit,
+  on any base branch; `conventional-commits: warn` only annotates the ones
+  that are not.
+
   With `check-run-id` set to the caller's job.check_run_id, the verdict becomes
   the title and summary of that job's check, so the pull request's checks list
   reads e.g. "Successful in 9s — v34.4.0 (minor release)". The job context is
@@ -33,6 +37,12 @@ inputs:
   tag-prefix:
     description: What precedes the version in a release tag, as semantic-release's tagFormat
     default: v
+  conventional-commits:
+    description: >
+      What to do with the pull request's own commits that are not conventional
+      commits (`<type>(<scope>): <subject>`): `enforce` fails the check, `warn`
+      only annotates them. Merge commits are skipped.
+    default: enforce
   token:
     description: Token to write the check run
     default: ${{ github.token }}
@@ -81,4 +91,5 @@ runs:
         ANALYZER_DIR: ${{ steps.install.outputs.dir }}
         REPO_PATH: ${{ inputs.path }}
         TAG_PREFIX: ${{ inputs.tag-prefix }}
+        CONVENTIONAL_COMMITS: ${{ inputs.conventional-commits }}
       run: node "$GITHUB_ACTION_PATH/check.mjs"

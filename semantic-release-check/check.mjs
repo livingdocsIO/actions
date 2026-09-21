@@ -14,6 +14,31 @@ const RELEASE_BRANCH_PATTERNS = [
   /^release-v?[0-9]{1,3}\.[0-9]{1,3}\.x$/i // release-v45.2.x
 ]
 
+// Wider than what releases: every type the angular preset knows, plus the
+// `feature` alias our history still uses.
+export const CONVENTIONAL_TYPES = [
+  'feat',
+  'feature',
+  'fix',
+  'perf',
+  'docs',
+  'refactor',
+  'style',
+  'test',
+  'chore',
+  'build',
+  'ci',
+  'revert'
+]
+export const CONVENTIONAL_MODES = ['enforce', 'warn']
+
+export function isConventional(message) {
+  const header = message.split('\n', 1)[0].trim()
+  if (/^Revert ".+"$/.test(header)) return true
+  const match = header.match(/^(\w+)(\([^)]*\))?!?: \S/)
+  return Boolean(match) && CONVENTIONAL_TYPES.includes(match[1].toLowerCase())
+}
+
 export function isReleaseBranch(name) {
   if (!name) return false
   return RELEASE_BRANCH_PATTERNS.some((re) => re.test(name))
@@ -51,12 +76,41 @@ export function readHistory({cwd, baseRef, tagPrefix}) {
   const tag = git('tag', '--merged', `origin/${baseRef}`, '--sort=-v:refname')
     .split('\n')
     .find((t) => version.test(t))
-  const range = tag ? `${tag}..HEAD` : 'HEAD'
-  const messages = git('log', '--no-merges', '--format=%B%x00', range)
-    .split('\0')
-    .map((m) => m.trim())
-    .filter(Boolean)
-  return {lastVersion: tag ? tag.match(version)[1] : null, messages}
+  const log = (range) =>
+    git('log', '--no-merges', '--format=%B%x00', range)
+      .split('\0')
+      .map((m) => m.trim())
+      .filter(Boolean)
+  return {
+    lastVersion: tag ? tag.match(version)[1] : null,
+    messages: log(tag ? `${tag}..HEAD` : 'HEAD'),
+    pullRequestMessages: log(`origin/${baseRef}..HEAD`)
+  }
+}
+
+// Only the pull request's own commits: what is already on the base branch is
+// not the author's to fix.
+export function checkConventional(result, {pullRequestMessages, mode = 'enforce'}) {
+  const invalid = pullRequestMessages.filter((m) => !isConventional(m))
+  if (!invalid.length) return {...result, invalid}
+
+  const count = `${invalid.length} commit(s) without a conventional prefix`
+  const summary = [
+    result.summary,
+    '',
+    `${mode === 'enforce' ? '' : 'Warning: '}${count}. Use \`<type>(<scope>): <subject>\` with a type of ${CONVENTIONAL_TYPES.map((t) => `\`${t}\``).join(', ')}:`,
+    '',
+    ...invalid.map((m) => `- ${m.split('\n', 1)[0]}`)
+  ].join('\n')
+
+  if (mode !== 'enforce') return {...result, summary, invalid}
+  return {
+    ...result,
+    conclusion: 'failure',
+    title: result.conclusion === 'failure' ? result.title : `${count}, ${result.title}`,
+    summary,
+    invalid
+  }
 }
 
 export async function verdict({analyze, baseRef, tagPrefix = 'v', lastVersion, messages}) {
@@ -121,7 +175,11 @@ function setOutputs(outputs) {
 
 async function main() {
   const {BASE_REF, TOKEN, CHECK_RUN_ID, ANALYZER_DIR, REPO_PATH, TAG_PREFIX} = process.env
+  const mode = process.env.CONVENTIONAL_COMMITS || 'enforce'
   if (!BASE_REF) throw new Error('runs on pull_request events only')
+  if (!CONVENTIONAL_MODES.includes(mode)) {
+    throw new Error(`conventional-commits must be one of ${CONVENTIONAL_MODES.join(', ')}, got '${mode}'`)
+  }
 
   let history
   try {
@@ -131,7 +189,16 @@ async function main() {
   }
 
   const analyze = await loadAnalyzer(ANALYZER_DIR)
-  const result = await verdict({analyze, baseRef: BASE_REF, tagPrefix: TAG_PREFIX, ...history})
+  const {invalid, ...result} = checkConventional(
+    await verdict({analyze, baseRef: BASE_REF, tagPrefix: TAG_PREFIX, ...history}),
+    {pullRequestMessages: history.pullRequestMessages, mode}
+  )
+  const level = mode === 'enforce' ? 'error' : 'warning'
+  for (const message of invalid) {
+    // A workflow command ends at the first newline and treats % as an escape.
+    const header = message.split('\n', 1)[0].replaceAll('%', '%25').replaceAll('\r', '%0D')
+    console.log(`::${level}::Commit without a conventional prefix: ${header}`)
+  }
   console.log(`${result.title}\n${result.summary}`)
   setOutputs(result)
 

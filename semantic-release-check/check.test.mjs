@@ -4,7 +4,15 @@ import {execFileSync} from 'node:child_process'
 import {mkdtempSync, rmSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
-import {isReleaseBranch, loadAnalyzer, nextVersion, readHistory, verdict} from './check.mjs'
+import {
+  checkConventional,
+  isConventional,
+  isReleaseBranch,
+  loadAnalyzer,
+  nextVersion,
+  readHistory,
+  verdict
+} from './check.mjs'
 
 const analyze = await loadAnalyzer()
 
@@ -64,6 +72,51 @@ test('verdict allows only a patch release or none on a release branch', async ()
   assert.doesNotMatch(result.summary, /\] fix: a/)
 })
 
+test('isConventional accepts known types with a subject', () => {
+  assert.equal(isConventional('fix: a bug'), true)
+  assert.equal(isConventional('feat(editor)!: drop x\n\nbody'), true)
+  assert.equal(isConventional('ci: add workflow'), true)
+  assert.equal(isConventional('Fix: capitalised type'), true)
+  assert.equal(isConventional('Revert "feat: x"\n\nThis reverts commit abc.'), true)
+  assert.equal(isConventional('WIP'), false)
+  assert.equal(isConventional('Update README.md'), false)
+  assert.equal(isConventional('fix:no space'), false)
+  assert.equal(isConventional('fix: '), false)
+  assert.equal(isConventional('wip: unknown type'), false)
+  assert.equal(isConventional('fixup! fix: a bug'), false)
+})
+
+test('checkConventional fails on the pull request commits by default', async () => {
+  const base = {analyze, baseRef: 'main', lastVersion: '34.3.2'}
+  const passed = await verdict({...base, messages: ['fix: a', 'WIP']})
+
+  const enforced = checkConventional(passed, {pullRequestMessages: ['fix: a', 'WIP\n\nbody']})
+  assert.equal(enforced.conclusion, 'failure')
+  assert.equal(enforced.title, '1 commit(s) without a conventional prefix, v34.3.3 (patch release)')
+  assert.match(enforced.summary, /^- WIP$/m)
+  assert.deepEqual(enforced.invalid, ['WIP\n\nbody'])
+
+  const warned = checkConventional(passed, {pullRequestMessages: ['WIP'], mode: 'warn'})
+  assert.equal(warned.conclusion, 'success')
+  assert.equal(warned.title, 'v34.3.3 (patch release)')
+  assert.match(warned.summary, /Warning: 1 commit\(s\) without a conventional prefix/)
+
+  const clean = checkConventional(passed, {pullRequestMessages: ['fix: a']})
+  assert.deepEqual(clean, {...passed, invalid: []})
+})
+
+test('checkConventional keeps the release branch verdict as the title', async () => {
+  const failed = await verdict({
+    analyze,
+    baseRef: 'release-2026-09',
+    lastVersion: '34.2.4',
+    messages: ['feat: a', 'oops']
+  })
+  const result = checkConventional(failed, {pullRequestMessages: ['feat: a', 'oops']})
+  assert.equal(result.title, 'minor release v34.3.0 not allowed on release-2026-09')
+  assert.match(result.summary, /^- oops$/m)
+})
+
 test('readHistory reads the commits since the last tag merged into the base', () => {
   const cwd = mkdtempSync(join(tmpdir(), 'semantic-release-check-'))
   const git = (...args) => execFileSync('git', args, {cwd, encoding: 'utf8'})
@@ -84,7 +137,8 @@ test('readHistory reads the commits since the last tag merged into the base', ()
 
     assert.deepEqual(readHistory({cwd, baseRef: 'main', tagPrefix: 'v'}), {
       lastVersion: '1.0.1',
-      messages: ['feat: from the pull request', 'chore: unreleased on main']
+      messages: ['feat: from the pull request', 'chore: unreleased on main'],
+      pullRequestMessages: ['feat: from the pull request']
     })
   } finally {
     rmSync(cwd, {recursive: true, force: true})
