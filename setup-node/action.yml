@@ -14,6 +14,13 @@ description: >
   Aliases such as `lts/*`, `latest` or `node` always go through
   actions/setup-node, which resolves them over the network on every run.
 
+  With `pointer-compression: true` the version comes from the linux-x64
+  pointer-compression build on unofficial-builds.nodejs.org instead, checked
+  against its SHASUMS256.txt and cached next to the regular build. That build
+  limits each V8 heap to 4 GB, and addons that use the V8 API directly instead
+  of N-API have to be compiled against it. actions/setup-node cannot fetch it:
+  its `mirror` input always appends /dist, which that host does not serve.
+
   The npm defaults are only set when the job does not set them already:
   NPM_CONFIG_LOGLEVEL=warn, matching our node images, and no audit, fund or
   update-notifier requests during installs.
@@ -22,6 +29,9 @@ inputs:
   node-version:
     description: Version spec, e.g. 24, 24.21 or lts/*
     default: '24'
+  pointer-compression:
+    description: Use the x64 glibc build with V8 pointer compression from unofficial-builds.nodejs.org
+    default: 'false'
 
 outputs:
   node-version:
@@ -35,17 +45,25 @@ runs:
       shell: bash
       env:
         SPEC: ${{ inputs.node-version }}
+        POINTER_COMPRESSION: ${{ inputs.pointer-compression }}
       run: |
         set -euo pipefail
-        if [[ ! "$SPEC" =~ ^v?[0-9]+(\.[0-9]+){0,2}$ ]]; then
-          exit 0
+        numeric=false
+        [[ "$SPEC" =~ ^v?[0-9]+(\.[0-9]+){0,2}$ ]] && numeric=true
+        if [ "$POINTER_COMPRESSION" = true ]; then
+          if ! $numeric || [ "$RUNNER_ARCH" != X64 ]; then
+            echo "::error::setup-node: pointer compression needs a numeric node-version on x64, got '$SPEC' on $RUNNER_ARCH"
+            exit 1
+          fi
         fi
+        $numeric || exit 0
         spec=${SPEC#v}
         case "$RUNNER_ARCH" in
           X64) arch=x64 ;;
           ARM64) arch=arm64 ;;
           *) exit 0 ;;
         esac
+        [ "$POINTER_COMPRESSION" = true ] && arch=x64-pointer-compression
         root="$RUNNER_TOOL_CACHE/node"
         [ -d "$root" ] || exit 0
         version=$(ls "$root" | while read -r v; do
@@ -58,7 +76,36 @@ runs:
         echo "$root/$version/$arch/bin" >> "$GITHUB_PATH"
         echo "hit=true" >> "$GITHUB_OUTPUT"
 
-    - if: steps.cached.outputs.hit != 'true'
+    - if: steps.cached.outputs.hit != 'true' && inputs.pointer-compression == 'true'
+      shell: bash
+      env:
+        SPEC: ${{ inputs.node-version }}
+        BASE: https://unofficial-builds.nodejs.org/download/release
+      run: |
+        set -euo pipefail
+        flavor=linux-x64-pointer-compression
+        spec=${SPEC#v}
+        version=$(curl -fsS --retry 2 "$BASE/index.json" | jq -r --arg f "$flavor" --arg s "$spec" \
+          '[.[] | select(.files | index($f)) | .version | ltrimstr("v") | select(. == $s or startswith($s + "."))][0] // empty')
+        if [ -z "$version" ]; then
+          echo "::error::setup-node: no $flavor build of node $spec on unofficial-builds.nodejs.org"
+          exit 1
+        fi
+        file="node-v$version-$flavor.tar.gz"
+        tmp="$RUNNER_TEMP/setup-node-$version"
+        mkdir -p "$tmp"
+        curl -fsS --retry 2 -o "$tmp/$file" "$BASE/v$version/$file"
+        curl -fsS --retry 2 "$BASE/v$version/SHASUMS256.txt" | grep "  $file\$" | (cd "$tmp" && sha256sum -c --quiet -)
+        dest="$RUNNER_TOOL_CACHE/node/$version/x64-pointer-compression"
+        rm -rf "$dest"
+        mkdir -p "$dest"
+        tar -xzf "$tmp/$file" -C "$dest" --strip-components=1
+        touch "$dest.complete"
+        rm -rf "$tmp"
+        echo "Installed $file @ $dest"
+        echo "$dest/bin" >> "$GITHUB_PATH"
+
+    - if: steps.cached.outputs.hit != 'true' && inputs.pointer-compression != 'true'
       uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
       with:
         node-version: ${{ inputs.node-version }}
