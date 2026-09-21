@@ -9,19 +9,21 @@
 # writes to a cache that outlives the job: a build missing from the host cache
 # is downloaded, checked against SHASUMS256.txt, and unpacked into RUNNER_TEMP.
 #
-# A `-pc` suffix, as in `24-pc` or `lts-pc`, resolves against the
-# pointer-compression builds alone. Without NODE_VERSION the newest LTS is
-# taken, as its pointer-compression build on x64 when unofficial-builds has
-# that exact version. Any other version gets the regular build.
+# `lts` is the newest LTS line, `lts-1` the one before it, and so on. A `-pc`
+# suffix, as in `24-pc` or `lts-1-pc`, resolves against the pointer-compression
+# builds alone. Without NODE_VERSION the newest LTS is taken, as its
+# pointer-compression build on x64 when unofficial-builds has that exact
+# version. Any other version gets the regular build. Case does not matter.
 set -euo pipefail
 
 trusted=${NODE_CACHE_DIR:-/opt/gha/node-cache}
-spec=${NODE_VERSION#v}
+spec=$(tr '[:upper:]' '[:lower:]' <<<"${NODE_VERSION:-}")
+spec=${spec#v}
 pointer_compression=false
 [ -z "$spec" ] && pointer_compression=auto
 case "$spec" in *-pc) spec=${spec%-pc}; pointer_compression=true ;; esac
 case "$spec" in
-  '' | lts | lts/\*) spec=lts ;;
+  '' | lts | lts/\*) spec=lts-0 ;;
   latest | current | node) spec=latest ;;
 esac
 
@@ -58,13 +60,26 @@ index_of() {
   fi
 }
 
+# `lts-N` is the major of the N-th newest LTS line in the official index, so
+# `lts-1` and `lts-1-pc` name the same line whatever the pointer-compression
+# builds cover.
+if [[ "$spec" =~ ^lts-([0-9]+)$ ]]; then
+  n=${BASH_REMATCH[1]}
+  official=$(index_of "$arch") || { echo "::error::setup-node: could not fetch $OFFICIAL/index.json"; exit 1; }
+  spec=$(jq -r --argjson n "$n" \
+    '[.[] | select(.lts != false) | .version | ltrimstr("v") | split(".")[0] | tonumber] | unique | reverse | .[$n] // empty' "$official")
+  if [ -z "$spec" ]; then
+    echo "::error::setup-node: there is no LTS line '${NODE_VERSION}'"
+    exit 1
+  fi
+fi
+
 # The newest version in the index matching $spec that has a build of $2.
 resolve() {
   jq -r --arg flavor "linux-$2" --arg spec "$spec" '
     [.[] | select(.files | index($flavor))
       | select(
-          if $spec == "lts" then .lts != false
-          elif $spec == "latest" then true
+          if $spec == "latest" then true
           elif ($spec | startswith("lts/")) then (.lts | tostring | ascii_downcase) == ($spec | ltrimstr("lts/") | ascii_downcase)
           else (.version | ltrimstr("v")) as $v | $v == $spec or ($v | startswith($spec + "."))
           end)

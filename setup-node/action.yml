@@ -3,10 +3,12 @@ description: >
   Puts Node.js on PATH and sets our npm defaults for the rest of the job.
 
   A version is resolved against the Node.js release index: `24` is the newest
-  24.x, `lts` or `lts/*` the newest LTS, `lts/krypton` the newest of that line,
-  `latest` the newest release. A `-pc` suffix, as in `24-pc` or `lts-pc`,
-  selects the linux-x64 build with V8 pointer compression from
-  unofficial-builds.nodejs.org instead, the newest one matching.
+  24.x, `lts` or `lts/*` the newest LTS, `lts-1` the LTS line before it (22
+  while 24 is the newest), `lts-2` the one before that, `lts/krypton` the
+  newest of that line, `latest` the newest release. A `-pc` suffix, as in
+  `24-pc` or `lts-1-pc`, selects the linux-x64 build with V8 pointer
+  compression from unofficial-builds.nodejs.org instead, the newest one
+  matching. Case does not matter, and a leading `v` is optional.
 
   Without `node-version` it takes the newest LTS release, and on x64 its
   pointer-compression build when unofficial-builds has exactly that version.
@@ -31,7 +33,7 @@ description: >
 inputs:
   node-version:
     description: >
-      Version spec, e.g. 24, 24.21, lts, lts/krypton or latest, with a -pc suffix
+      Version spec, e.g. 24, 24.21, lts, lts-1, lts/krypton or latest, with a -pc suffix
       for the pointer-compression build; empty takes the newest LTS, with pointer
       compression on x64 where available
     default: ''
