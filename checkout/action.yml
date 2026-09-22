@@ -11,6 +11,18 @@ description: >
   `persist-credentials: true`; everything else, including the dependency
   installs that follow, finds no token in the workspace's git config.
 
+  Another repository of the same owner, with no `token` of its own, comes from
+  the clone our runners make before the first step (github-actions-self-hosted
+  runner/downstream-seed.sh): full history, every branch, no credentials. It is
+  moved to `path` and the branch checked out; fetch-depth, fetch-tags,
+  submodules and lfs do not apply. The runner clones it only when the
+  `repository:` is written literally, the default branch names it too, and the
+  job's actor can read it; its "Set up runner" log says why when it did not.
+
+  `ref-preference` lists branches, the first that exists wins: the branch being
+  built, then the release branch, then main, say. Empty entries are skipped, so
+  an expression that evaluates to nothing is harmless.
+
 inputs:
   repository:
     description: Repository to check out, owner/name
@@ -18,6 +30,12 @@ inputs:
   ref:
     description: Branch, tag or SHA; empty checks out the commit that triggered the run
     default: ''
+  ref-preference:
+    description: Branches to try in order when `ref` is empty, comma- or newline-separated
+    default: ''
+  clean:
+    description: Run git clean and git reset before fetching; a seeded workspace needs neither
+    default: 'false'
   token:
     description: Token used to fetch
     default: ${{ github.token }}
@@ -40,13 +58,30 @@ inputs:
     description: Download Git LFS files
     default: 'false'
 
+outputs:
+  ref:
+    description: The ref checked out, as picked from ref-preference or given
+    value: ${{ steps.resolve.outputs.ref }}
+
 runs:
   using: composite
   steps:
-    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+    - id: resolve
+      shell: bash
+      env:
+        REPOSITORY: ${{ inputs.repository }}
+        REF: ${{ inputs.ref }}
+        REF_PREFERENCE: ${{ inputs.ref-preference }}
+        TOKEN: ${{ inputs.token }}
+        OWN_TOKEN: ${{ inputs.token == github.token }}
+        DEST: ${{ inputs.path }}
+      run: '"$GITHUB_ACTION_PATH/resolve.sh"'
+    - if: steps.resolve.outputs.seeded != 'true'
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
       with:
         repository: ${{ inputs.repository }}
-        ref: ${{ inputs.ref }}
+        ref: ${{ steps.resolve.outputs.ref }}
+        clean: ${{ inputs.clean }}
         token: ${{ inputs.token }}
         path: ${{ inputs.path }}
         fetch-depth: ${{ inputs.fetch-depth }}

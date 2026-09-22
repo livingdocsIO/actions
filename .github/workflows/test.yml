@@ -166,3 +166,35 @@ jobs:
         env:
           IMAGE: actions-build-test:${{ github.run_id }}
         run: test "$(docker run --rm "$IMAGE" cat /greeting)" = "built by ./build"
+
+  checkout:
+    name: Checkout and package.json
+    if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name != github.repository
+    runs-on: self-hosted
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Fixture
+        run: |
+          echo '{"name": "fixture", "version": "1.2.3", "release": {"branches": [{"name": "no-such-branch"}]}}' > package.json
+      - id: node
+        uses: ./setup-node
+      - id: again
+        uses: ./checkout
+        with:
+          path: ./again
+          ref-preference: ${{ fromJSON(steps.node.outputs.package-json).release.branches[0].name }}, , ${{ github.ref_name }}
+      - name: The first existing branch was checked out, and package.json exported
+        env:
+          PICKED: ${{ steps.again.outputs.ref }}
+          WANT: ${{ github.ref_name }}
+          FROM_JSON: ${{ fromJSON(steps.node.outputs.package-json).release.branches[0].name }}
+        run: |
+          fail() { echo "::error::$*"; exit 1; }
+          test "$PICKED" = "$WANT" || fail "picked '$PICKED', want $WANT"
+          test "$(git -C again rev-parse HEAD)" = "$GITHUB_SHA" || fail "again/ is at $(git -C again rev-parse HEAD)"
+          test "$FROM_JSON" = no-such-branch || fail "package-json output gave '$FROM_JSON'"
+          test "$npm_package_name@$npm_package_version" = fixture@1.2.3 || fail "npm_package_* are '$npm_package_name@$npm_package_version'"
+          test "$npm_package_json" = "$GITHUB_WORKSPACE/package.json" || fail "npm_package_json is '$npm_package_json'"
