@@ -1,4 +1,5 @@
 name: mkcert
+# The runner evaluates expressions in a description too; examples here never carry the braces.
 description: >
   Writes a throwaway CA with a server and a client certificate for a domain,
   using the livingdocs/mkcert image, so a TLS-only datastore can be tested.
@@ -6,8 +7,9 @@ description: >
   redis.key, redis.client.cert and redis.client.key, and are readable by any
   user, so a container running as its own user can mount them.
 
-  Mount `directory` into the containers that need the files, e.g. with
-  `volumes: ${{ steps.<id>.outputs.directory }}:/certs:ro`.
+  Mount `directory` into the containers that need the files, e.g. as
+  steps.<id>.outputs.directory in an expression, followed by :/certs:ro in
+  the container action's `volumes`.
 
   The image passes only the first domain on to mkcert, so the certificates
   cover that one name.
