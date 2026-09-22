@@ -263,7 +263,8 @@ jobs:
           test "$FROM_JSON" = no-such-branch || fail "package-json output gave '$FROM_JSON'"
           test "$npm_package_name@$npm_package_version" = fixture@1.2.3 || fail "npm_package_* are '$npm_package_name@$npm_package_version'"
           test "$npm_package_json" = "$GITHUB_WORKSPACE/package.json" || fail "npm_package_json is '$npm_package_json'"
-      - run: printf '# the release line\nv22  # not 24\n' > .nvmrc
+      - run: |
+          printf '# the release line\nv22  # not 24\n' > .nvmrc
       - id: from-file
         uses: ./setup-node
         with:
