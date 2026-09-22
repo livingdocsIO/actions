@@ -90,10 +90,26 @@ has_build() {
   jq -e --arg flavor "linux-$2" --arg v "v$3" 'any(.[]; .version == $v and (.files | index($flavor)))' "$1" >/dev/null
 }
 
+released() {
+  jq -r --arg v "v$2" '[.[] | select(.version == $v) | .date | strptime("%Y-%m-%d") | mktime][0] // empty' "$1"
+}
+
 if [ "$pointer_compression" = true ]; then
   variant=$PC_VARIANT
   index=$(index_of "$variant") || { echo "::error::setup-node: could not fetch $UNOFFICIAL/index.json"; exit 1; }
   version=$(resolve "$index" "$variant")
+
+  # unofficial-builds stopped building some lines, e.g. 22 at 22.1.0; a build
+  # lagging its line by a few days is a release that is still on its way.
+  official=$(index_of "$arch") || { echo "::error::setup-node: could not fetch $OFFICIAL/index.json"; exit 1; }
+  newest=$(resolve "$official" "$arch")
+  if [ -n "$version" ] && [ -n "$newest" ] && [ "$version" != "$newest" ]; then
+    lag=$(( ($(released "$official" "$newest") - $(released "$index" "$version")) / 86400 ))
+    if [ "$lag" -gt 30 ]; then
+      echo "::error::setup-node: the newest pointer-compression build for '${NODE_VERSION}' is $version, $lag days behind $newest; drop the -pc suffix"
+      exit 1
+    fi
+  fi
 else
   variant=$arch
   index=$(index_of "$variant") || { echo "::error::setup-node: could not fetch $OFFICIAL/index.json"; exit 1; }
