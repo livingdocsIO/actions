@@ -215,6 +215,38 @@ jobs:
             && { echo "::error::attestation manifest despite provenance: false"; exit 1; }
           echo "provenance present by default, absent when asked"
 
+  mkcert:
+    name: mkcert
+    if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name != github.repository
+    runs-on: self-hosted
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - id: certs
+        uses: ./mkcert
+        with:
+          domain: redis localhost
+          destination: ./redis-cert
+      - name: redis accepts the client certificate, and nothing without it
+        env:
+          DIRECTORY: ${{ steps.certs.outputs.directory }}
+          NAME: actions-mkcert-${{ github.run_id }}
+        run: |
+          fail() { echo "::error::$*"; exit 1; }
+          docker run -d --rm --name "$NAME" -v "$DIRECTORY:/certs:ro" redis:8-alpine \
+            redis-server --save "" --port 0 --tls-port 6379 \
+            --tls-ca-cert-file /certs/redis.ca.cert --tls-cert-file /certs/redis.cert --tls-key-file /certs/redis.key
+          trap 'docker rm -f "$NAME" > /dev/null' EXIT
+          ping() { docker exec "$NAME" redis-cli --tls -h localhost --cacert /certs/redis.ca.cert "$@" ping 2>&1; }
+          for _ in $(seq 20); do
+            test "$(ping --cert /certs/redis.client.cert --key /certs/redis.client.key)" = PONG && break
+            sleep 0.5
+          done
+          test "$(ping --cert /certs/redis.client.cert --key /certs/redis.client.key)" = PONG || fail "no PONG with the client certificate"
+          test "$(ping)" != PONG || fail "redis answered without a client certificate"
+
   checkout:
     name: Checkout and package.json
     if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name != github.repository
