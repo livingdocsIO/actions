@@ -31,14 +31,15 @@ branches() {
 }
 
 ref="$REF"
-candidates=$(printf '%s' "$REF_PREFERENCE" | tr ',' '\n' | sed 's/^[[:space:]]*//; s/[[:space:]]*$//; /^$/d')
+# One branch per line: a branch name may hold a comma, never a newline or a space.
+candidates=$(printf '%s\n' "$REF_PREFERENCE" | sed 's/^[[:space:]]*//; s/[[:space:]]*$//; /^$/d' | awk '!seen[$0]++')
 if [ -z "$ref" ] && [ -n "$candidates" ]; then
   heads=$(branches)
   while IFS= read -r candidate; do
     grep -qxF "$candidate" <<<"$heads" && { ref=$candidate; break; }
   done <<<"$candidates"
   if [ -z "$ref" ]; then
-    echo "::error::checkout: none of $(paste -sd, - <<<"$candidates") is a branch of $REPOSITORY"
+    echo "::error::checkout: none of $(paste -sd' ' - <<<"$candidates") is a branch of $REPOSITORY"
     exit 1
   fi
 fi

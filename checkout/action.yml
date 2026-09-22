@@ -19,9 +19,11 @@ description: >
   `repository:` is written literally, the default branch names it too, and the
   job's actor can read it; its "Set up runner" log says why when it did not.
 
-  `ref-preference` lists branches, the first that exists wins: the branch being
-  built, then the release branch, then main, say. Empty entries are skipped, so
-  an expression that evaluates to nothing is harmless.
+  `ref-preference` lists branches one per line, the first that exists wins: the
+  branch being built, then the release branch, then main, say. Commas do not
+  separate, as a branch name may contain one. Empty lines and repeats are
+  skipped, so an expression that evaluates to nothing, or to a branch already
+  listed, is harmless.
 
 inputs:
   repository:
@@ -31,7 +33,7 @@ inputs:
     description: Branch, tag or SHA; empty checks out the commit that triggered the run
     default: ''
   ref-preference:
-    description: Branches to try in order when `ref` is empty, comma- or newline-separated
+    description: Branches to try in order when `ref` is empty, one per line
     default: ''
   clean:
     description: Run git clean and git reset before fetching; a seeded workspace needs neither
