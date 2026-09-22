@@ -170,16 +170,23 @@ jobs:
           IMAGE: actions-build-test:${{ github.run_id }}
         run: test "$(docker run --rm "$IMAGE" cat /greeting)" = "built by ./build"
 
+      # The fixture context has no package.json and this repository has none at
+      # its root, so title and description here come from the event payload.
       - name: The image says where it came from
         env:
           IMAGE: actions-build-test:${{ github.run_id }}
+          REPO_NAME: ${{ github.event.repository.name }}
         run: |
           label () { docker inspect -f "{{index .Config.Labels \"org.opencontainers.image.$1\"}}" "$IMAGE"; }
           docker inspect -f '{{json .Config.Labels}}' "$IMAGE"
-          test "$(label revision)" = "$GITHUB_SHA" \
-            || { echo "::error::revision label is '$(label revision)', want $GITHUB_SHA"; exit 1; }
-          test "$(label source)" = "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
-            || { echo "::error::source label is '$(label source)'"; exit 1; }
+          check () {
+            test "$(label "$1")" = "$2" \
+              || { echo "::error::$1 label is '$(label "$1")', want '$2'"; exit 1; }
+          }
+          check revision "$GITHUB_SHA"
+          check source "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
+          check vendor "$GITHUB_REPOSITORY_OWNER"
+          check title "$REPO_NAME"
 
       # Distinct build-args so neither of these is a straight cache hit of the
       # build above: what a fully cached result carries is a separate question

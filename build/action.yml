@@ -46,14 +46,18 @@ inputs:
     default: ''
   labels:
     description: >
-      Image labels, one `key=value` per line, added after the ones every image
-      gets: org.opencontainers.image.source, .revision and .created. A line
-      repeating one of those keys replaces it.
+      Image labels, one `key=value` per line, added after the ones the action
+      derives itself, and replacing any it repeats.
+
+      Derived: org.opencontainers.image.source, .revision, .vendor and .created
+      from the job; .title, .description, .licenses and .url from the
+      repository the event payload describes, overridden by the package.json of
+      the build context where there is one (build/labels.sh). BuildKit adds
+      .base.name and .base.digest by itself.
 
       `created` is the commit's timestamp, not the build's, so rebuilding a
       commit produces the same image manifest — a build timestamp would give
-      every rebuild a new digest for identical layers. BuildKit adds
-      .base.name and .base.digest by itself.
+      every rebuild a new digest for identical layers.
     default: ''
   cache-scope:
     description: >
@@ -135,9 +139,7 @@ runs:
 
         {
           echo "labels<<LABELS_EOF"
-          echo "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
-          echo "org.opencontainers.image.revision=$GITHUB_SHA"
-          if [ -n "$CREATED" ]; then echo "org.opencontainers.image.created=$CREATED"; fi
+          "$GITHUB_ACTION_PATH/labels.sh"
           if [ -n "$LABELS" ]; then echo "$LABELS"; fi
           echo "LABELS_EOF"
         } >> "$GITHUB_OUTPUT"
@@ -147,6 +149,7 @@ runs:
         LOAD: ${{ inputs.load }}
         PROVENANCE: ${{ inputs.provenance }}
         LABELS: ${{ inputs.labels }}
+        CONTEXT: ${{ inputs.context }}
         CREATED: ${{ github.event.head_commit.timestamp }}
     - id: build
       uses: docker/build-push-action@53b7df96c91f9c12dcc8a07bcb9ccacbed38856a # v7.3.0
