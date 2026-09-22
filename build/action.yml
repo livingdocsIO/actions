@@ -61,12 +61,22 @@ inputs:
     default: ''
   cache-scope:
     description: >
-      Cache tag, one per image. Layers are shared regardless — the registry
-      stores a blob once however many tags reference it — but two images sharing
-      a tag overwrite each other's cache manifest, so each image wants its own
-      name. Branches share the tag: a stale manifest only costs hits, never
-      correctness, since every entry is content-addressed.
-    required: true
+      Cache tag, one per image. Defaults to the image's own name, read from the
+      first entry of `tags` — the repository is already the cache ref's path, so
+      the tag only has to separate images built out of the same repository. Pass
+      one when a repository builds two images under a single name, or when two
+      repositories should read each other's cache.
+
+      Layers are shared regardless — the registry stores a blob once however
+      many tags reference it — but two images sharing a tag overwrite each
+      other's cache manifest, so each image wants its own name.
+
+      Deliberately nothing per-branch or per-commit: a tag written under the
+      commit that produced it is never read back, so the cache would only ever
+      miss, and per-branch tags start every new branch cold for no gain, since
+      every entry is content-addressed and a stale manifest costs hits, never
+      correctness.
+    default: ''
   cache-mode:
     description: '`max` caches intermediate stages too (bigger, much better hit rate); `min` only the final image'
     default: max
@@ -115,6 +125,7 @@ runs:
         SCOPE: ${{ inputs.cache-scope }}
         MODE: ${{ inputs.cache-mode }}
         POLICY: ${{ inputs.cache }}
+        TAGS: ${{ inputs.tags }}
     # zstd because BuildKit's default gzip export is single-threaded.
     - id: output
       shell: bash
