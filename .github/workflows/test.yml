@@ -32,7 +32,7 @@ jobs:
         working-directory: ${{ matrix.action }}
 
   semantic-release-dry-run:
-    name: semantic-release dry run${{ matrix.setup-node-first && ' after setup-node' || '' }}
+    name: semantic-release dry run${{ matrix.job-node && format(' after setup-node {0}', matrix.job-node) || '' }}
     # semantic-release publishes nothing for a pull request, dry run or not.
     if: github.event_name == 'push'
     runs-on: self-hosted
@@ -44,20 +44,31 @@ jobs:
       pull-requests: write
     strategy:
       fail-fast: false
+      # job-node is the node a release job sets up before its build, if any.
+      # lts-1 (22.x) comes with npm 10, too old for trusted publishing, so the
+      # action installs its own; 24-pc is releasable, so the action uses it.
       matrix:
-        setup-node-first: [false, true]
+        include:
+          - job-node: ''
+          - job-node: lts-1
+            node-installed: 'true'
+          - job-node: 24-pc
+            node-installed: 'false'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           fetch-depth: 0
           persist-credentials: false
-      # As a release job does before its build: the job then has a global npmrc,
-      # and a node line other than the action's default, which must stay first.
       - id: node
-        if: matrix.setup-node-first
+        if: matrix.job-node
         uses: ./setup-node
         with:
-          node-version: lts-1
+          node-version: ${{ matrix.job-node }}
+      - id: before
+        run: |
+          echo "node=$(node --version 2>/dev/null || true)" >> "$GITHUB_OUTPUT"
+          echo "npm=$(npm --version 2>/dev/null || true)" >> "$GITHUB_OUTPUT"
+          echo "path=$PATH" >> "$GITHUB_OUTPUT"
       # The pushed branch is the one release branch, and a private package
       # keeps @semantic-release/npm from asking npm for a publish token.
       - name: Fixture
@@ -70,12 +81,14 @@ jobs:
             > .fixture/package.json
           jq '.release.plugins = ["@semantic-release/commit-analyzer", ["@semantic-release/exec", {verifyReleaseCmd: "echo exec plugin verified ${nextRelease.version}"}]]' \
             .fixture/package.json > .fixture-own-config/package.json
-      - uses: ./semantic-release
+      - id: preset
+        uses: ./semantic-release
         with:
           dry-run: 'true'
           working-directory: .fixture
       # The repository's own plugin list, with a plugin the action does not pin.
-      - uses: ./semantic-release
+      - id: own-config
+        uses: ./semantic-release
         with:
           preset: none
           extra-plugins: '@semantic-release/exec@7.1.0'
@@ -89,11 +102,42 @@ jobs:
           test ! -e node_modules && test ! -e .fixture/node_modules && test ! -e .fixture-own-config/node_modules \
             || { echo "::error::the action installed into the workspace"; exit 1; }
       - name: The job's own node and npmrc are untouched
-        if: matrix.setup-node-first
+        if: matrix.job-node
         env:
           EXPECTED: ${{ steps.node.outputs.node-version }}
+          NODE_BEFORE: ${{ steps.before.outputs.node }}
+          NPM_BEFORE: ${{ steps.before.outputs.npm }}
+          PATH_BEFORE: ${{ steps.before.outputs.path }}
         run: |
-          test "$(node --version)" = "$EXPECTED" \
-            || { echo "::error::node on PATH is $(node --version), the job set up $EXPECTED"; exit 1; }
+          fail() { echo "::error::$*"; exit 1; }
+          test "$(node --version)" = "$EXPECTED" || fail "node on PATH is $(node --version), the job set up $EXPECTED"
+          test "$(node --version)" = "$NODE_BEFORE" || fail "node was $NODE_BEFORE before the action, $(node --version) after"
+          test "$(npm --version)" = "$NPM_BEFORE" || fail "npm was $NPM_BEFORE before the action, $(npm --version) after"
+          test "$PATH" = "$PATH_BEFORE" || fail "PATH changed: $PATH_BEFORE -> $PATH"
           test "$NPM_CONFIG_GLOBALCONFIG" = "$RUNNER_TEMP/setup-node.npmrc" \
-            || { echo "::error::NPM_CONFIG_GLOBALCONFIG is '$NPM_CONFIG_GLOBALCONFIG'"; exit 1; }
+            || fail "NPM_CONFIG_GLOBALCONFIG is '$NPM_CONFIG_GLOBALCONFIG'"
+      - name: The action installed node only when the job's could not release
+        if: matrix.node-installed
+        env:
+          WANT: ${{ matrix.node-installed }}
+          PRESET_INSTALLED: ${{ steps.preset.outputs.node-installed }}
+          OWN_INSTALLED: ${{ steps.own-config.outputs.node-installed }}
+          PRESET_NODE: ${{ steps.preset.outputs.node-version }}
+          PRESET_NPM: ${{ steps.preset.outputs.npm-version }}
+          NODE_BEFORE: ${{ steps.before.outputs.node }}
+          NPM_BEFORE: ${{ steps.before.outputs.npm }}
+        run: |
+          fail() { echo "::error::$*"; exit 1; }
+          echo "job: node $NODE_BEFORE npm $NPM_BEFORE; semantic-release ran on node $PRESET_NODE npm $PRESET_NPM"
+          test "$PRESET_INSTALLED" = "$WANT" || fail "node-installed is '$PRESET_INSTALLED', want $WANT"
+          test "$OWN_INSTALLED" = "$WANT" || fail "node-installed is '$OWN_INSTALLED' for the second run, want $WANT"
+          # setup-node's scratch files exist only where the action called it.
+          installs=$(find "$RUNNER_TEMP" -maxdepth 2 -path '*/semantic-release.*/setup-node' | wc -l)
+          if [ "$WANT" = true ]; then
+            test "$installs" = 2 || fail "setup-node ran $installs times, want 2"
+            test "$PRESET_NODE" != "$NODE_BEFORE" || fail "semantic-release ran on the job's node $NODE_BEFORE"
+          else
+            test "$installs" = 0 || fail "setup-node ran $installs times, want 0"
+            test "$PRESET_NODE" = "$NODE_BEFORE" && test "$PRESET_NPM" = "$NPM_BEFORE" \
+              || fail "semantic-release ran on node $PRESET_NODE npm $PRESET_NPM, the job has $NODE_BEFORE $NPM_BEFORE"
+          fi

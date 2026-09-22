@@ -30,10 +30,14 @@ description: >
   token only reaches the pushes semantic-release makes; no credential is
   written to the git config, and the checkout needs none persisted.
 
-  Node.js comes from livingdocsIO/actions/setup-node for this action's steps
-  alone; the job's own node stays on PATH for the steps after it. The packages
-  are installed per job into RUNNER_TEMP from this action's lockfile, with
-  --ignore-scripts, never into the repository's node_modules.
+  semantic-release runs on the job's node, e.g. from a preceding
+  livingdocsIO/actions/setup-node step, when semantic-release accepts it
+  (^22.14.0 || >=24.10.0) and its npm is 11.5.1 or later, the first to publish
+  through trusted publishing. Without such a node, or with `node-version` set,
+  the action installs one through livingdocsIO/actions/setup-node for its own
+  steps alone; the job's node stays first on PATH for the steps after it. The
+  packages are installed per job into RUNNER_TEMP from this action's lockfile,
+  with --ignore-scripts, never into the repository's node_modules.
 
   Needs a checkout with full history and tags, as livingdocsIO/actions/checkout
   makes by default. Permissions: `contents: write`, `issues: write` and
@@ -57,13 +61,27 @@ inputs:
     description: The package to release, where semantic-release reads its config
     default: .
   node-version:
-    description: The livingdocsIO/actions/setup-node spec semantic-release runs on; empty for its default
-    default: ''
+    description: >
+      Override: a livingdocsIO/actions/setup-node spec to install and release
+      with instead of the job's node. Leave it unset to use the job's node, or
+      setup-node's default when the job's node cannot release.
+    required: false
   token:
     description: >
       GitHub token for tags, releases and comments; empty takes the runner's
       release App token where it minted one, else github.token
     default: ''
+
+outputs:
+  node-installed:
+    description: true when the action installed its own node, false when it released with the job's
+    value: ${{ steps.install.outputs.node-installed }}
+  node-version:
+    description: The node semantic-release ran on, e.g. v24.21.0
+    value: ${{ steps.install.outputs.node-version }}
+  npm-version:
+    description: The npm that came with it
+    value: ${{ steps.install.outputs.npm-version }}
 
 runs:
   using: composite
