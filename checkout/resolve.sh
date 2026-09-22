@@ -49,7 +49,10 @@ if $seeded; then
     echo "::error::checkout: give $REPOSITORY a path; the workspace root holds $GITHUB_REPOSITORY"
     exit 1
   fi
-  dest="$GITHUB_WORKSPACE/$DEST"
+  case "$DEST" in
+    /*) dest="$DEST" ;;
+    *) dest="$GITHUB_WORKSPACE/$DEST" ;;
+  esac
   rm -rf "$dest"
   mkdir -p "$(dirname "$dest")"
   mv "$seed" "$dest"

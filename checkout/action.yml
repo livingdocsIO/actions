@@ -18,6 +18,9 @@ description: >
   submodules and lfs do not apply. The runner clones it only when the
   `repository:` is written literally, the default branch names it too, and the
   job's actor can read it; its "Set up runner" log says why when it did not.
+  `path` may be absolute here, under runner.temp say: a checkout nested in the
+  workspace finds the workspace's .mocharc, .babelrc and the like by walking
+  up, and a test run of the other repository picks them up as its own.
 
   `ref-preference` lists branches one per line, the first that exists wins: the
   branch being built, then the release branch, then main, say. Commas do not
@@ -42,7 +45,7 @@ inputs:
     description: Token used to fetch
     default: ${{ github.token }}
   path:
-    description: Directory under GITHUB_WORKSPACE to check out into
+    description: Directory under GITHUB_WORKSPACE to check out into; absolute for the runner's clone of another repository
     default: ''
   fetch-depth:
     description: Commits to fetch, 0 for all history
