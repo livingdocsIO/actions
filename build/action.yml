@@ -61,6 +61,26 @@ inputs:
       that should never write, if the cache budget ever needs protecting from
       short-lived branches. `off` disables it.
     default: read-write
+  provenance:
+    description: >
+      SLSA provenance attestation, `mode=min` when true: build timestamps, the
+      base images that went in, the source repository and revision, the builder.
+      It makes the pushed tag an OCI index carrying one extra manifest, which
+      platform matching skips; nothing we run resolves images in a way that
+      notices.
+
+      `mode=max` is deliberately not offered: it records the values of build
+      arguments, so one repo passing a token as a build-arg would publish it.
+      Secret mounts are never recorded either way.
+
+      This is unsigned metadata that anyone who can push the tag could write.
+      For an image whose origin has to be provable, sign it as well, with
+      actions/attest-build-provenance in the same job.
+
+      Forced off when the build exports to the docker daemon, through `load` or
+      an `outputs` naming `type=docker`: that exporter refuses attestations
+      unless the daemon uses the containerd image store.
+    default: 'true'
 
 runs:
   using: composite
@@ -81,11 +101,23 @@ runs:
           [ "$PUSH" = true ] && out="type=image,push=true,compression=zstd,compression-level=3"
           [ "$LOAD" = true ] && out="${out:+$out$'\n'}type=docker"
         fi
+
+        case "$PROVENANCE" in
+          true) provenance=mode=min ;;
+          false) provenance=false ;;
+          *) echo "::error::build: provenance must be true or false, not '$PROVENANCE'"; exit 1 ;;
+        esac
+        case "$out" in
+          *type=docker*) provenance=false ;;
+        esac
+
         printf 'outputs<<OUTPUTS_EOF\n%s\nOUTPUTS_EOF\n' "$out" >> "$GITHUB_OUTPUT"
+        echo "provenance=$provenance" >> "$GITHUB_OUTPUT"
       env:
         OUTPUTS: ${{ inputs.outputs }}
         PUSH: ${{ inputs.push }}
         LOAD: ${{ inputs.load }}
+        PROVENANCE: ${{ inputs.provenance }}
     - uses: docker/build-push-action@53b7df96c91f9c12dcc8a07bcb9ccacbed38856a # v7.3.0
       with:
         context: ${{ inputs.context }}
@@ -98,6 +130,6 @@ runs:
         # No setup-buildx-action anywhere: the runner's default builder already
         # points at the shared BuildKit daemon, and creating one here would swap
         # a warm cache for a cold per-job container.
-        provenance: false
+        provenance: ${{ steps.output.outputs.provenance }}
         cache-from: ${{ steps.cache.outputs.from }}
         cache-to: ${{ steps.cache.outputs.to }}

@@ -155,6 +155,9 @@ jobs:
         run: |
           mkdir .fixture-build
           printf 'FROM alpine:3.20\nARG GREETING\nRUN echo "$GREETING" > /greeting\n' > .fixture-build/Dockerfile
+      # Also the regression test for the provenance guard: the docker exporter
+      # refuses attestations, so this build fails if `load` stops forcing
+      # provenance off.
       - uses: ./build
         with:
           context: .fixture-build
@@ -166,6 +169,35 @@ jobs:
         env:
           IMAGE: actions-build-test:${{ github.run_id }}
         run: test "$(docker run --rm "$IMAGE" cat /greeting)" = "built by ./build"
+
+      - uses: ./build
+        with:
+          context: .fixture-build
+          tags: actions-build-test-oci:${{ github.run_id }}
+          cache-scope: actions-build-test
+          outputs: type=oci,dest=/tmp/with-provenance.tar
+      - uses: ./build
+        with:
+          context: .fixture-build
+          tags: actions-build-test-oci:${{ github.run_id }}
+          cache-scope: actions-build-test
+          provenance: 'false'
+          outputs: type=oci,dest=/tmp/without-provenance.tar
+      # An attestation rides in the index as a manifest with no platform of its
+      # own, which is what `unknown` is: the entry platform matching skips.
+      - name: Provenance is attached by default and off when asked
+        run: |
+          platforms () {
+            dir=$(mktemp -d)
+            tar -xf "$1" -C "$dir"
+            index=$(jq -r '.manifests[0].digest' "$dir/index.json" | tr : /)
+            jq -r '[.manifests[].platform.architecture] | join(",")' "$dir/blobs/$index"
+          }
+          with=$(platforms /tmp/with-provenance.tar)
+          without=$(platforms /tmp/without-provenance.tar)
+          echo "with provenance: $with / without: $without"
+          case "$with" in *unknown*) ;; *) echo "::error::no attestation manifest in the default build"; exit 1 ;; esac
+          case "$without" in *unknown*) echo "::error::attestation manifest despite provenance: false"; exit 1 ;; esac
 
   checkout:
     name: Checkout and package.json
