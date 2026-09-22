@@ -1,6 +1,12 @@
 import assert from 'node:assert/strict'
 import {test} from 'node:test'
-import {buildRun, serviceEntry, split} from './args.mjs'
+import {buildRun, pickJobNetwork, serviceEntry, split} from './args.mjs'
+
+test('pickJobNetwork finds the one job network', () => {
+  assert.equal(pickJobNetwork(['bridge', 'github_network_abc', 'host', 'none', '']), 'github_network_abc')
+  assert.equal(pickJobNetwork(['bridge', 'host', 'none']), '')
+  assert.throws(() => pickJobNetwork(['github_network_a', 'github_network_b']), /pass the network input/)
+})
 
 test('serviceEntry maps published ports like job.services', () => {
   const inspected = {

@@ -35,6 +35,14 @@ export function split (value) {
   return args
 }
 
+export function pickJobNetwork (networks) {
+  const found = networks.filter((n) => n.startsWith('github_network_'))
+  if (found.length > 1) {
+    throw new Error(`Found ${found.length} job networks (${found.join(', ')}), pass the network input`)
+  }
+  return found[0] ?? ''
+}
+
 // Shaped like job.services, so wait-for-datastores takes it next to toJSON(job.services).
 export function serviceEntry (key, id, network, inspectedPorts) {
   const ports = {}

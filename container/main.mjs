@@ -1,12 +1,18 @@
 import {spawnSync} from 'node:child_process'
 import {appendFileSync} from 'node:fs'
-import {buildRun, input, serviceEntry} from './args.mjs'
+import {buildRun, input, pickJobNetwork, serviceEntry} from './args.mjs'
 
 const names = ['image', 'name', 'network', 'ports', 'volumes', 'env', 'options', 'command', 'detach']
 const inputs = Object.fromEntries(names.map((n) => [n, input(n)]))
 
 let run
 try {
+  if (!inputs.network) {
+    const ls = spawnSync('docker', ['network', 'ls', '--format', '{{.Name}}'], {encoding: 'utf8'})
+    if (ls.status !== 0) throw new Error(`docker network ls exited with ${ls.status}`)
+    inputs.network = pickJobNetwork(ls.stdout.split('\n'))
+    if (inputs.network) console.log(`container: joining the job network ${inputs.network}`)
+  }
   run = buildRun(inputs, process.env.GITHUB_WORKSPACE ?? process.cwd())
 } catch (err) {
   console.log(`::error::container: ${err.message}`)
