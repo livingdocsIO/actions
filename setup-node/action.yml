@@ -24,9 +24,11 @@ description: >
   runner's tool cache is deliberately never used: it outlives the job and is
   writable by it. actions/setup-node is not involved, so there is no post step.
 
-  The npm defaults are only set when the job does not set them already:
-  NPM_CONFIG_LOGLEVEL=warn, matching our node images, and no audit, fund or
-  update-notifier requests during installs.
+  The npm defaults go into a global npmrc in RUNNER_TEMP, named by
+  NPM_CONFIG_GLOBALCONFIG: loglevel=warn, matching our node images, and no
+  audit, fund or update-notifier requests during installs. Being the global
+  config, the repository's .npmrc, an npm_config_* variable or a flag each
+  override them. A job that sets NPM_CONFIG_GLOBALCONFIG itself keeps its own.
 
   Linux only. Requires curl, jq and sha256sum.
 

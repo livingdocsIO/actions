@@ -130,7 +130,11 @@ echo "node-version=v$version" >> "$GITHUB_OUTPUT"
 echo "pointer-compression=$([ "$variant" = "$PC_VARIANT" ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
 echo "node v$version, npm $(PATH="$dir/bin:$PATH" npm --version)"
 
-for pair in NPM_CONFIG_LOGLEVEL=warn NPM_CONFIG_AUDIT=false NPM_CONFIG_FUND=false NPM_CONFIG_UPDATE_NOTIFIER=false; do
-  name=${pair%%=*}
-  [ -n "${!name:-}" ] || echo "$pair" >> "$GITHUB_ENV"
-done
+# A global npmrc rather than NPM_CONFIG_* variables, which would outrank the
+# repository's own .npmrc. From here, a project or user .npmrc, a variable or a
+# flag each still override these.
+if [ -z "${NPM_CONFIG_GLOBALCONFIG:-}${npm_config_globalconfig:-}" ]; then
+  npmrc="$RUNNER_TEMP/setup-node.npmrc"
+  printf '%s\n' loglevel=warn audit=false fund=false update-notifier=false > "$npmrc"
+  echo "NPM_CONFIG_GLOBALCONFIG=$npmrc" >> "$GITHUB_ENV"
+fi
