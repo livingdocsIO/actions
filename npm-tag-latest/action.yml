@@ -1,0 +1,94 @@
+name: npm tag latest
+description: >
+  Moves the npm `latest` dist-tag to the version the current release branch
+  last published, when the pushed branch is the current Livingdocs release.
+  semantic-release publishes a release-* branch under a dist-tag named after
+  the branch, so without this `latest` would stay on the previous release.
+
+  The current release is the entry with `current: true` in the documentation's
+  releases.json. On any other branch, or when the branch has published nothing
+  yet, the action does nothing. The branch's dist-tag already being `latest`
+  is not an error either, so the step can follow every release.
+
+  npm dist-tags cannot go through trusted publishing, so `token` has to be an
+  npm token with publish rights on the package. It reaches npm through a
+  temporary userconfig in RUNNER_TEMP, never the repository's .npmrc.
+
+  Requires curl, jq and npm on the runner, e.g. from a preceding
+  livingdocsIO/actions/setup-node step.
+
+inputs:
+  token:
+    description: npm token allowed to change the package's dist-tags
+    required: true
+  package:
+    description: Package name; empty reads it from package.json in `working-directory`
+    default: ''
+  working-directory:
+    description: Where package.json is read when `package` is empty
+    default: .
+  branch:
+    description: The released branch, which is also its dist-tag
+    default: ${{ github.ref_name }}
+  releases-url:
+    description: JSON object of releases, the current one marked with `current: true` and named by `key`
+    default: https://raw.githubusercontent.com/livingdocsIO/documentation/main/data/releases.json
+
+outputs:
+  tagged:
+    description: true when `latest` was moved, false otherwise
+    value: ${{ steps.tag.outputs.tagged }}
+  version:
+    description: The version `latest` points to when the branch is the current release, e.g. 290.3.1
+    value: ${{ steps.tag.outputs.version }}
+
+runs:
+  using: composite
+  steps:
+    - id: tag
+      shell: bash
+      working-directory: ${{ inputs.working-directory }}
+      env:
+        NPM_TOKEN: ${{ inputs.token }}
+        PACKAGE: ${{ inputs.package }}
+        BRANCH: ${{ inputs.branch }}
+        RELEASES_URL: ${{ inputs.releases-url }}
+      run: |
+        set -euo pipefail
+        echo "tagged=false" >> "$GITHUB_OUTPUT"
+
+        # npm expands ${NPM_TOKEN} itself, so the token never lands on disk.
+        userconfig=$(mktemp "$RUNNER_TEMP/npm-tag-latest.XXXXXX")
+        trap 'rm -f "$userconfig"' EXIT
+        printf '//registry.npmjs.org/:_authToken=${NPM_TOKEN}\n' > "$userconfig"
+        export NPM_CONFIG_USERCONFIG=$userconfig
+
+        pkg=${PACKAGE:-$(jq -r .name package.json)}
+
+        current=$(curl -fsS --retry 3 "$RELEASES_URL" | jq -r '[.[] | select(.current)][0].key // empty')
+        if [ -z "$current" ]; then
+          echo "::warning::npm-tag-latest: no current release in $RELEASES_URL"
+          exit 0
+        fi
+        if [ "$BRANCH" != "$current" ]; then
+          echo "npm-tag-latest: $BRANCH is not the current release $current"
+          exit 0
+        fi
+
+        tags=$(npm view "$pkg" dist-tags --json)
+        latest=$(jq -r '.latest // empty' <<< "$tags")
+        version=$(jq -r --arg t "$current" '.[$t] // empty' <<< "$tags")
+        if [ -z "$version" ]; then
+          echo "npm-tag-latest: $pkg has no dist-tag $current yet"
+          exit 0
+        fi
+        echo "version=$version" >> "$GITHUB_OUTPUT"
+
+        if [ "$version" = "$latest" ]; then
+          echo "npm-tag-latest: $pkg@$version of $current is already latest"
+          exit 0
+        fi
+
+        echo "npm-tag-latest: tagging $pkg@$version of $current as latest, was $latest"
+        npm dist-tag add "$pkg@$version" latest
+        echo "tagged=true" >> "$GITHUB_OUTPUT"
