@@ -1,0 +1,71 @@
+name: Test
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  unit:
+    name: Unit
+    if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name != github.repository
+    runs-on: self-hosted
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        action: [semantic-release, semantic-release-check]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: ./setup-node
+      # A literal `npm ci` in a workflow is what makes the runners' npm cache
+      # pick up this repository's lockfiles, and with them every action's
+      # dependencies (github-actions-self-hosted docs/npm-cache.md).
+      - run: npm ci --ignore-scripts
+        working-directory: ${{ matrix.action }}
+      - run: node --test
+        working-directory: ${{ matrix.action }}
+
+  semantic-release-dry-run:
+    name: semantic-release dry run
+    # semantic-release publishes nothing for a pull request, dry run or not.
+    if: github.event_name == 'push'
+    runs-on: self-hosted
+    timeout-minutes: 10
+    # Its verifyConditions check write access even in dry-run mode.
+    permissions:
+      contents: write
+      issues: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      # The pushed branch is the one release branch, and a private package
+      # keeps @semantic-release/npm from asking npm for a publish token.
+      - name: Fixture
+        env:
+          BRANCH: ${{ github.ref_name }}
+        run: |
+          mkdir .fixture
+          jq -n --arg branch "$BRANCH" \
+            '{name: "semantic-release-fixture", version: "0.0.0-development", private: true, release: {branches: [$branch]}}' \
+            > .fixture/package.json
+      - id: release
+        uses: ./semantic-release
+        with:
+          dry-run: 'true'
+          working-directory: .fixture
+      - name: No credentials left behind
+        run: |
+          ! git config --get-regexp '^(http\..*extraheader|url\..*insteadof|credential\.)' \
+            || { echo "::error::the checkout's git config holds credentials"; exit 1; }
+          ! git remote get-url origin | grep -q @ || { echo "::error::origin carries credentials"; exit 1; }
+          test ! -e node_modules && test ! -e .fixture/node_modules \
+            || { echo "::error::the action installed into the workspace"; exit 1; }
