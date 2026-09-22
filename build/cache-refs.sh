@@ -6,9 +6,9 @@
 #
 #   cache-refs.sh <scope> <mode> <read-write|read|off>
 #
-# Prints `from=<lines>` and `to=<lines>` in $GITHUB_OUTPUT form (newlines
-# escaped as %0A). Empty when the host has no registries: the build then runs on
-# the daemon's own cache alone.
+# Prints `from` and `to` as $GITHUB_OUTPUT heredocs; the runner never decodes a
+# %0A there. Empty when the host has no registries: the build then runs on the
+# daemon's own cache alone.
 set -euo pipefail
 
 scope="${1:?scope}" mode="${2:-max}" policy="${3:-read-write}"
@@ -23,9 +23,9 @@ if [ -n "$registries" ] && [ -n "$repo" ] && [ "$policy" != off ]; then
     # registry.insecure: plain HTTP on a private address, without a buildkitd
     # config entry per registry. ignore-error: a registry that is down costs the
     # cache, never the build.
-    from="${from:+$from%0A}type=registry,ref=$ref,registry.insecure=true"
+    from="${from:+$from$'\n'}type=registry,ref=$ref,registry.insecure=true"
     [ "$policy" = read-write ] &&
-      to="${to:+$to%0A}type=registry,ref=$ref,mode=$mode,compression=zstd,oci-mediatypes=true,image-manifest=true,ignore-error=true,registry.insecure=true"
+      to="${to:+$to$'\n'}type=registry,ref=$ref,mode=$mode,compression=zstd,oci-mediatypes=true,image-manifest=true,ignore-error=true,registry.insecure=true"
   done
 fi
-printf 'from=%s\nto=%s\n' "$from" "$to"
+printf 'from<<CACHE_REFS_EOF\n%s\nCACHE_REFS_EOF\nto<<CACHE_REFS_EOF\n%s\nCACHE_REFS_EOF\n' "$from" "$to"

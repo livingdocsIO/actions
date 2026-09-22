@@ -141,3 +141,28 @@ jobs:
             test "$PRESET_NODE" = "$NODE_BEFORE" && test "$PRESET_NPM" = "$NPM_BEFORE" \
               || fail "semantic-release ran on node $PRESET_NODE npm $PRESET_NPM, the job has $NODE_BEFORE $NPM_BEFORE"
           fi
+
+  build:
+    name: Build
+    if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name != github.repository
+    runs-on: self-hosted
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Fixture
+        run: |
+          mkdir .fixture-build
+          printf 'FROM alpine:3.20\nARG GREETING\nRUN echo "$GREETING" > /greeting\n' > .fixture-build/Dockerfile
+      - uses: ./build
+        with:
+          context: .fixture-build
+          tags: actions-build-test:${{ github.run_id }}
+          build-args: GREETING=built by ./build
+          cache-scope: actions-build-test
+          load: 'true'
+      - name: The image was loaded
+        env:
+          IMAGE: actions-build-test:${{ github.run_id }}
+        run: test "$(docker run --rm "$IMAGE" cat /greeting)" = "built by ./build"

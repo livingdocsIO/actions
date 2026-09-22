@@ -30,8 +30,11 @@ inputs:
     description: Load the result into the job's Docker daemon (needed by a later `docker run`)
     default: 'false'
   push:
-    description: Push the result to the registry
+    description: Push the result to the registry, zstd-compressed
     default: 'false'
+  outputs:
+    description: Exporters, one per line; replaces what `push` and `load` would set
+    default: ''
   target:
     description: Target build stage
     default: ''
@@ -69,13 +72,26 @@ runs:
         SCOPE: ${{ inputs.cache-scope }}
         MODE: ${{ inputs.cache-mode }}
         POLICY: ${{ inputs.cache }}
-    - uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
+    # zstd because BuildKit's default gzip export is single-threaded.
+    - id: output
+      shell: bash
+      run: |
+        out="$OUTPUTS"
+        if [ -z "$out" ]; then
+          [ "$PUSH" = true ] && out="type=image,push=true,compression=zstd,compression-level=3"
+          [ "$LOAD" = true ] && out="${out:+$out$'\n'}type=docker"
+        fi
+        printf 'outputs<<OUTPUTS_EOF\n%s\nOUTPUTS_EOF\n' "$out" >> "$GITHUB_OUTPUT"
+      env:
+        OUTPUTS: ${{ inputs.outputs }}
+        PUSH: ${{ inputs.push }}
+        LOAD: ${{ inputs.load }}
+    - uses: docker/build-push-action@53b7df96c91f9c12dcc8a07bcb9ccacbed38856a # v7.3.0
       with:
         context: ${{ inputs.context }}
         file: ${{ inputs.file }}
         tags: ${{ inputs.tags }}
-        load: ${{ inputs.load }}
-        push: ${{ inputs.push }}
+        outputs: ${{ steps.output.outputs.outputs }}
         target: ${{ inputs.target }}
         build-args: ${{ inputs.build-args }}
         secrets: ${{ inputs.secrets }}
