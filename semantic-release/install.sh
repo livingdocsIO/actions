@@ -29,9 +29,10 @@ start=$SECONDS
 # From inside $dir, so the consumer's .npmrc is not read.
 cd "$dir"
 npm ci --omit=dev --ignore-scripts --prefer-offline --no-audit --no-fund
-if [ -n "${EXTRA_PLUGINS//[[:space:]]/}" ]; then
+extra=${EXTRA_PLUGINS:-}
+if [ -n "${extra//[[:space:]]/}" ]; then
   # shellcheck disable=SC2086
-  npm install --no-save --ignore-scripts --prefer-offline --no-audit --no-fund $EXTRA_PLUGINS
+  npm install --no-save --ignore-scripts --prefer-offline --no-audit --no-fund $extra
 fi
 echo "Installed semantic-release $(jq -r .version node_modules/semantic-release/package.json) in $((SECONDS - start))s"
 

@@ -48,46 +48,48 @@ test('every preset names only plugins its install resolves', () => {
 })
 
 // The image's hook was never called by semantic-release. This runs the real
-// thing in a scratch repository to prove verifyRelease is.
-function scratchRepo(commitMessage) {
+// CLI in a scratch repository to prove verifyRelease is. A child process,
+// because semantic-release writes to process.stdout, which node --test reads.
+function releaseDryRun(commitMessage) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'whitelist-'))
-  const git = (...args) => execFileSync('git', args, {cwd: dir, stdio: 'pipe'})
-  git('init', '--bare', '-q', 'origin.git')
-  fs.mkdirSync(path.join(dir, 'work'))
-  const work = (...args) => execFileSync('git', args, {cwd: path.join(dir, 'work'), stdio: 'pipe'})
-  work('init', '-q', '-b', 'release-1')
-  work('config', 'user.email', 'test@example.com')
-  work('config', 'user.name', 'test')
-  work('commit', '-q', '--allow-empty', '-m', 'fix: first')
-  work('tag', 'v1.0.0')
-  work('commit', '-q', '--allow-empty', '-m', commitMessage)
-  work('remote', 'add', 'origin', path.join(dir, 'origin.git'))
-  work('push', '-q', '--tags', 'origin', 'release-1')
-  return path.join(dir, 'work')
-}
-
-async function release(cwd) {
-  const {default: semanticRelease} = await import('semantic-release')
-  const {Writable} = require('node:stream')
-  const sink = new Writable({write: (chunk, encoding, done) => done()})
-  const env = {PATH: process.env.PATH, HOME: process.env.HOME}
-  return semanticRelease(
-    {
-      ci: false,
-      dryRun: true,
+  const origin = path.join(dir, 'origin.git')
+  const cwd = path.join(dir, 'work')
+  const git = (...args) => execFileSync('git', args, {cwd, stdio: 'pipe'})
+  fs.mkdirSync(cwd)
+  git('init', '-q', '--bare', '-b', 'release-1', origin)
+  git('init', '-q', '-b', 'release-1')
+  git('config', 'user.email', 'test@example.com')
+  git('config', 'user.name', 'test')
+  git('commit', '-q', '--allow-empty', '-m', 'fix: first')
+  git('tag', 'v1.0.0')
+  git('commit', '-q', '--allow-empty', '-m', commitMessage)
+  git('remote', 'add', 'origin', origin)
+  git('push', '-q', '--tags', 'origin', 'release-1')
+  fs.writeFileSync(
+    path.join(cwd, '.releaserc.json'),
+    JSON.stringify({
       branches: ['release-1'],
-      repositoryUrl: path.join(cwd, '..', 'origin.git'),
+      repositoryUrl: origin,
       plugins: ['@semantic-release/commit-analyzer', [require.resolve('./plugins/whitelist.cjs'), releaseBranches]]
-    },
-    {cwd, env, stdout: sink, stderr: sink}
+    })
   )
+  const cli = require.resolve('semantic-release/bin/semantic-release.js')
+  const env = {PATH: process.env.PATH, HOME: process.env.HOME}
+  try {
+    return {status: 0, output: execFileSync(process.execPath, [cli, '--no-ci', '--dry-run'], {cwd, env, encoding: 'utf8', stdio: 'pipe'})}
+  } catch (error) {
+    return {status: error.status, output: `${error.stdout}${error.stderr}`}
+  }
 }
 
-test('semantic-release calls the whitelist and refuses a feature on a release branch', async () => {
-  await assert.rejects(release(scratchRepo('feat: new')), {code: 'ERELEASETYPENOTALLOWED'})
+test('semantic-release calls the whitelist and refuses a feature on a release branch', () => {
+  const {status, output} = releaseDryRun('feat: new')
+  assert.notEqual(status, 0, output)
+  assert.match(output, /ERELEASETYPENOTALLOWED/)
 })
 
-test('semantic-release releases a fix on a release branch', async () => {
-  const result = await release(scratchRepo('fix: small'))
-  assert.equal(result.nextRelease.version, '1.0.1')
+test('semantic-release releases a fix on a release branch', () => {
+  const {status, output} = releaseDryRun('fix: small')
+  assert.equal(status, 0, output)
+  assert.match(output, /next release version is 1\.0\.1/)
 })

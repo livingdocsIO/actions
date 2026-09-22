@@ -53,19 +53,27 @@ jobs:
         env:
           BRANCH: ${{ github.ref_name }}
         run: |
-          mkdir .fixture
+          mkdir .fixture .fixture-own-config
           jq -n --arg branch "$BRANCH" \
             '{name: "semantic-release-fixture", version: "0.0.0-development", private: true, release: {branches: [$branch]}}' \
             > .fixture/package.json
-      - id: release
-        uses: ./semantic-release
+          jq '.release.plugins = ["@semantic-release/commit-analyzer", ["@semantic-release/exec", {verifyReleaseCmd: "echo exec plugin verified ${nextRelease.version}"}]]' \
+            .fixture/package.json > .fixture-own-config/package.json
+      - uses: ./semantic-release
         with:
           dry-run: 'true'
           working-directory: .fixture
+      # The repository's own plugin list, with a plugin the action does not pin.
+      - uses: ./semantic-release
+        with:
+          preset: none
+          extra-plugins: '@semantic-release/exec@7.1.0'
+          dry-run: 'true'
+          working-directory: .fixture-own-config
       - name: No credentials left behind
         run: |
           ! git config --get-regexp '^(http\..*extraheader|url\..*insteadof|credential\.)' \
             || { echo "::error::the checkout's git config holds credentials"; exit 1; }
           ! git remote get-url origin | grep -q @ || { echo "::error::origin carries credentials"; exit 1; }
-          test ! -e node_modules && test ! -e .fixture/node_modules \
+          test ! -e node_modules && test ! -e .fixture/node_modules && test ! -e .fixture-own-config/node_modules \
             || { echo "::error::the action installed into the workspace"; exit 1; }
