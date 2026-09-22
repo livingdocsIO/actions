@@ -3,7 +3,7 @@
 # working directory, with the chosen preset as the shareable config it extends.
 set -euo pipefail
 
-export PATH="$NODE_BIN:$PATH"
+[ -n "$NODE_BIN" ] && export PATH="$NODE_BIN:$PATH"
 [ -n "$NPMRC" ] && export NPM_CONFIG_GLOBALCONFIG="$NPMRC"
 
 # On main and release-* the runner mints the livingdocs-release App token for a
