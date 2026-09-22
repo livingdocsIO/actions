@@ -1,0 +1,88 @@
+name: Semantic release
+description: >
+  Releases with semantic-release, as the livingdocs/semantic-release image did,
+  without the image: semantic-release 25.0.9 with @semantic-release/npm 13.1.5,
+  @semantic-release/github 12.0.9, commit-analyzer 13.0.1 and
+  release-notes-generator 14.1.1, and the image's presets and plugins.
+
+  `preset` is the shareable config the release extends:
+
+  - `npm-github-verify` (default): analyze commits, release notes, build info,
+    patch releases only from release-* branches, publish to npm, GitHub release
+  - `npm-github`: the same without the release-* restriction
+  - `github-verify`, `github`: the same two without npm
+  - `none`: only the repository's own config
+
+  The repository's own semantic-release config, package.json `release` or a
+  .releaserc in `working-directory`, is read as always and wins over the
+  preset: `branches` there sets the release branches, `plugins` there replaces
+  the preset's list. Plugins it names resolve from this action's install, so
+  one the action does not pin goes into `extra-plugins`.
+
+  The build-info plugin writes the CI run's details into package.json under
+  `ci` before npm packs it. The release-* restriction refuses a release other
+  than a patch on a branch matching `^release-`, also in dry-run mode.
+
+  npm publishes through trusted publishing: the job needs `id-token: write` and
+  the package a trusted publisher for the workflow on npmjs.com. No NPM_TOKEN.
+  GitHub is written with `token`, or else the livingdocs-release App token the
+  self-hosted runner mints on main and release-*, or else the job's token. The
+  token only reaches the pushes semantic-release makes; no credential is
+  written to the git config, and the checkout needs none persisted.
+
+  Node.js comes from livingdocsIO/actions/setup-node for this action's steps
+  alone; the job's own node stays on PATH for the steps after it. The packages
+  are installed per job into RUNNER_TEMP from this action's lockfile, with
+  --ignore-scripts, never into the repository's node_modules.
+
+  Needs a checkout with full history and tags, as livingdocsIO/actions/checkout
+  makes by default. Permissions: `contents: write`, `issues: write` and
+  `pull-requests: write` for the GitHub plugin, `id-token: write` for npm.
+  Linux only; requires curl, jq and git.
+
+inputs:
+  preset:
+    description: npm-github-verify, npm-github, github-verify, github or none
+    default: npm-github-verify
+  dry-run:
+    description: true runs semantic-release --dry-run, which publishes, tags and comments nothing
+    default: 'false'
+  extra-plugins:
+    description: >
+      Further npm package specs to install beside semantic-release, separated by
+      whitespace, e.g. `@semantic-release/git@10.0.1`, for the repository's own
+      config to name
+    default: ''
+  working-directory:
+    description: The package to release, where semantic-release reads its config
+    default: .
+  node-version:
+    description: The livingdocsIO/actions/setup-node spec semantic-release runs on; empty for its default
+    default: ''
+  token:
+    description: >
+      GitHub token for tags, releases and comments; empty takes the runner's
+      release App token where it minted one, else github.token
+    default: ''
+
+runs:
+  using: composite
+  steps:
+    - id: install
+      shell: bash
+      env:
+        NODE_VERSION: ${{ inputs.node-version }}
+        EXTRA_PLUGINS: ${{ inputs.extra-plugins }}
+      run: '"$GITHUB_ACTION_PATH/install.sh"'
+
+    - shell: bash
+      working-directory: ${{ inputs.working-directory }}
+      env:
+        RELEASE_DIR: ${{ steps.install.outputs.dir }}
+        NODE_BIN: ${{ steps.install.outputs.node-bin }}
+        NPMRC: ${{ steps.install.outputs.npmrc }}
+        PRESET: ${{ inputs.preset }}
+        DRY_RUN: ${{ inputs.dry-run }}
+        GH_TOKEN: ${{ inputs.token }}
+        JOB_TOKEN: ${{ github.token }}
+      run: '"$GITHUB_ACTION_PATH/release.sh"'
