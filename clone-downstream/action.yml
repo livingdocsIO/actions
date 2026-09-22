@@ -94,7 +94,7 @@ runs:
           revoke=true
         fi
         if [ -z "$TOKEN" ]; then
-          echo "::error::clone-downstream: no token given and the runner minted none for this job"
+          echo "::error::clone-downstream: no token given and the runner cloned nothing for this job; its \"Set up runner\" log says why"
           exit 1
         fi
 
