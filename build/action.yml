@@ -44,6 +44,17 @@ inputs:
   secrets:
     description: Build secrets, one per line (e.g. NPM_TOKEN=...)
     default: ''
+  labels:
+    description: >
+      Image labels, one `key=value` per line, added after the ones every image
+      gets: org.opencontainers.image.source, .revision and .created. A line
+      repeating one of those keys replaces it.
+
+      `created` is the commit's timestamp, not the build's, so rebuilding a
+      commit produces the same image manifest — a build timestamp would give
+      every rebuild a new digest for identical layers. BuildKit adds
+      .base.name and .base.digest by itself.
+    default: ''
   cache-scope:
     description: >
       Cache tag, one per image. Layers are shared regardless — the registry
@@ -121,11 +132,22 @@ runs:
 
         printf 'outputs<<OUTPUTS_EOF\n%s\nOUTPUTS_EOF\n' "$out" >> "$GITHUB_OUTPUT"
         echo "provenance=$provenance" >> "$GITHUB_OUTPUT"
+
+        {
+          echo "labels<<LABELS_EOF"
+          echo "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
+          echo "org.opencontainers.image.revision=$GITHUB_SHA"
+          if [ -n "$CREATED" ]; then echo "org.opencontainers.image.created=$CREATED"; fi
+          if [ -n "$LABELS" ]; then echo "$LABELS"; fi
+          echo "LABELS_EOF"
+        } >> "$GITHUB_OUTPUT"
       env:
         OUTPUTS: ${{ inputs.outputs }}
         PUSH: ${{ inputs.push }}
         LOAD: ${{ inputs.load }}
         PROVENANCE: ${{ inputs.provenance }}
+        LABELS: ${{ inputs.labels }}
+        CREATED: ${{ github.event.head_commit.timestamp }}
     - id: build
       uses: docker/build-push-action@53b7df96c91f9c12dcc8a07bcb9ccacbed38856a # v7.3.0
       with:
@@ -136,6 +158,7 @@ runs:
         target: ${{ inputs.target }}
         build-args: ${{ inputs.build-args }}
         secrets: ${{ inputs.secrets }}
+        labels: ${{ steps.output.outputs.labels }}
         # No setup-buildx-action anywhere: the runner's default builder already
         # points at the shared BuildKit daemon, and creating one here would swap
         # a warm cache for a cold per-job container.

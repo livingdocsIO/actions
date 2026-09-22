@@ -170,6 +170,17 @@ jobs:
           IMAGE: actions-build-test:${{ github.run_id }}
         run: test "$(docker run --rm "$IMAGE" cat /greeting)" = "built by ./build"
 
+      - name: The image says where it came from
+        env:
+          IMAGE: actions-build-test:${{ github.run_id }}
+        run: |
+          label () { docker inspect -f "{{index .Config.Labels \"org.opencontainers.image.$1\"}}" "$IMAGE"; }
+          docker inspect -f '{{json .Config.Labels}}' "$IMAGE"
+          test "$(label revision)" = "$GITHUB_SHA" \
+            || { echo "::error::revision label is '$(label revision)', want $GITHUB_SHA"; exit 1; }
+          test "$(label source)" = "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
+            || { echo "::error::source label is '$(label source)'"; exit 1; }
+
       # Distinct build-args so neither of these is a straight cache hit of the
       # build above: what a fully cached result carries is a separate question
       # from whether the action asks for provenance at all.
