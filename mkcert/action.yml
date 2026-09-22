@@ -1,0 +1,69 @@
+name: mkcert
+description: >
+  Writes a throwaway CA with a server and a client certificate for a domain,
+  using the livingdocs/mkcert image, so a TLS-only datastore can be tested.
+  Files are named after the first domain, e.g. redis.ca.cert, redis.cert,
+  redis.key, redis.client.cert and redis.client.key, and are readable by any
+  user, so a container running as its own user can mount them.
+
+  Mount `directory` into the containers that need the files, e.g. with
+  `volumes: ${{ steps.<id>.outputs.directory }}:/certs:ro`.
+
+  The image passes only the first domain on to mkcert, so the certificates
+  cover that one name.
+
+inputs:
+  domain:
+    description: Domain the certificates are issued for, and the prefix of every file name
+    default: localhost
+  destination:
+    description: Directory the files are written to, relative to the workspace
+    default: ./certs
+  image:
+    description: The mkcert image
+    default: livingdocs/mkcert:1.4.4
+
+outputs:
+  directory:
+    description: Absolute path of the directory holding the files
+    value: ${{ steps.mkcert.outputs.directory }}
+  ca:
+    description: Absolute path of the CA certificate
+    value: ${{ steps.mkcert.outputs.ca }}
+  cert:
+    description: Absolute path of the server certificate
+    value: ${{ steps.mkcert.outputs.cert }}
+  key:
+    description: Absolute path of the server key
+    value: ${{ steps.mkcert.outputs.key }}
+  client-cert:
+    description: Absolute path of the client certificate
+    value: ${{ steps.mkcert.outputs.client-cert }}
+  client-key:
+    description: Absolute path of the client key
+    value: ${{ steps.mkcert.outputs.client-key }}
+
+runs:
+  using: composite
+  steps:
+    - id: mkcert
+      shell: bash
+      env:
+        DOMAIN: ${{ inputs.domain }}
+        DESTINATION: ${{ inputs.destination }}
+        IMAGE: ${{ inputs.image }}
+      run: |
+        set -euo pipefail
+        mkdir -p "$DESTINATION"
+        directory=$(cd "$DESTINATION" && pwd)
+        docker run --quiet --rm -v "$directory:/certs" -e DOMAIN -e DESTINATION=/certs "$IMAGE"
+
+        prefix="$directory/${DOMAIN%% *}"
+        {
+          echo "directory=$directory"
+          echo "ca=$prefix.ca.cert"
+          echo "cert=$prefix.cert"
+          echo "key=$prefix.key"
+          echo "client-cert=$prefix.client.cert"
+          echo "client-key=$prefix.client.key"
+        } >> "$GITHUB_OUTPUT"
