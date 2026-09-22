@@ -71,11 +71,16 @@ inputs:
       many tags reference it — but two images sharing a tag overwrite each
       other's cache manifest, so each image wants its own name.
 
-      Deliberately nothing per-branch or per-commit: a tag written under the
-      commit that produced it is never read back, so the cache would only ever
-      miss, and per-branch tags start every new branch cold for no gain, since
-      every entry is content-addressed and a stale manifest costs hits, never
-      correctness.
+      The branch is added to it, not passed here: the default branch writes
+      `<scope>`, every other branch writes `<scope>--<branch>` and imports both,
+      so branches start warm off the default branch without overwriting what it
+      or each other exported (build/cache-refs.sh). The hosts expire the branch
+      tags after two days; the stable one is kept, because it is read on every
+      branch build and only written on the default branch, so its age says
+      nothing about whether it is still in use.
+
+      Nothing is ever keyed by commit: a tag written under the commit that
+      produced it is only ever read back by a rebuild of that same commit.
     default: ''
   cache-mode:
     description: '`max` caches intermediate stages too (bigger, much better hit rate); `min` only the final image'
@@ -126,6 +131,8 @@ runs:
         MODE: ${{ inputs.cache-mode }}
         POLICY: ${{ inputs.cache }}
         TAGS: ${{ inputs.tags }}
+        REF_NAME: ${{ github.ref_name }}
+        DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
     # zstd because BuildKit's default gzip export is single-threaded.
     - id: output
       shell: bash
