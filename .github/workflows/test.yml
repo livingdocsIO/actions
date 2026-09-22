@@ -32,7 +32,7 @@ jobs:
         working-directory: ${{ matrix.action }}
 
   semantic-release-dry-run:
-    name: semantic-release dry run
+    name: semantic-release dry run${{ matrix.setup-node-first && ' after setup-node' || '' }}
     # semantic-release publishes nothing for a pull request, dry run or not.
     if: github.event_name == 'push'
     runs-on: self-hosted
@@ -42,11 +42,22 @@ jobs:
       contents: write
       issues: write
       pull-requests: write
+    strategy:
+      fail-fast: false
+      matrix:
+        setup-node-first: [false, true]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           fetch-depth: 0
           persist-credentials: false
+      # As a release job does before its build: the job then has a global npmrc,
+      # and a node line other than the action's default, which must stay first.
+      - id: node
+        if: matrix.setup-node-first
+        uses: ./setup-node
+        with:
+          node-version: lts-1
       # The pushed branch is the one release branch, and a private package
       # keeps @semantic-release/npm from asking npm for a publish token.
       - name: Fixture
@@ -77,3 +88,12 @@ jobs:
           ! git remote get-url origin | grep -q @ || { echo "::error::origin carries credentials"; exit 1; }
           test ! -e node_modules && test ! -e .fixture/node_modules && test ! -e .fixture-own-config/node_modules \
             || { echo "::error::the action installed into the workspace"; exit 1; }
+      - name: The job's own node and npmrc are untouched
+        if: matrix.setup-node-first
+        env:
+          EXPECTED: ${{ steps.node.outputs.node-version }}
+        run: |
+          test "$(node --version)" = "$EXPECTED" \
+            || { echo "::error::node on PATH is $(node --version), the job set up $EXPECTED"; exit 1; }
+          test "$NPM_CONFIG_GLOBALCONFIG" = "$RUNNER_TEMP/setup-node.npmrc" \
+            || { echo "::error::NPM_CONFIG_GLOBALCONFIG is '$NPM_CONFIG_GLOBALCONFIG'"; exit 1; }

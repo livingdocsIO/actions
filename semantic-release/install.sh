@@ -16,7 +16,12 @@ mkdir "$scratch/setup-node"
 GITHUB_PATH="$scratch/setup-node/path" GITHUB_ENV="$scratch/setup-node/env" \
   GITHUB_OUTPUT="$scratch/setup-node/output" "$GITHUB_ACTION_PATH/../setup-node/install.sh"
 node_bin=$(tail -n 1 "$scratch/setup-node/path")
-npmrc=$(sed -n 's/^NPM_CONFIG_GLOBALCONFIG=//p' "$scratch/setup-node/env")
+# setup-node writes no env file when the job already has a global npmrc, e.g.
+# from its own setup-node step. That one is inherited and stays in effect.
+npmrc=
+if [ -f "$scratch/setup-node/env" ]; then
+  npmrc=$(sed -n 's/^NPM_CONFIG_GLOBALCONFIG=//p' "$scratch/setup-node/env")
+fi
 export PATH="$node_bin:$PATH"
 [ -n "$npmrc" ] && export NPM_CONFIG_GLOBALCONFIG="$npmrc"
 
