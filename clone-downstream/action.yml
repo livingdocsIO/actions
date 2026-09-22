@@ -6,7 +6,7 @@ description: >
 
   The branch is the first of these that exists in the downstream: the branch
   being built, the customBranches entry for the pull request's base branch, the
-  base branch itself, the declared defaultBranch, then master. Existence is a
+  base branch itself, the declared defaultBranch, then main. Existence is a
   git ls-remote, so this needs a token that can read the downstream, not one
   with API scope.
 
@@ -14,10 +14,12 @@ description: >
   are the ones that decide it: a downstream branch named like the branch being
   built wins, otherwise the downstream's default branch.
 
-  Without a `token`, the read-only token our self-hosted runners mint for jobs
-  with this step is used (github-actions-self-hosted runner/downstream-token.sh).
-  It is deleted and revoked as soon as the downstreams are cloned, so the steps
-  after this one, which run the branch's own code, never see it.
+  Without a `token`, our self-hosted runners have already cloned the
+  downstreams before the job's first step (github-actions-self-hosted
+  runner/downstream-seed.sh) and this only moves them into place: the entries
+  of the default branch's integration file that the job's actor can read, at
+  depth 1, picked by the same branch order. No token reaches the job. Their
+  "Set up runner" log says why one is missing.
 
   Requires `jq` on the runner.
 
@@ -26,7 +28,7 @@ inputs:
     description: Names to clone from the integration file, whitespace-separated
     required: true
   token:
-    description: Token that can read the downstream repositories; empty uses the one the runner minted
+    description: Token that can read the downstream repositories; empty uses the runner's clones
     default: ''
   path:
     description: Directory to clone into; defaults to RUNNER_TEMP/downstream
@@ -41,7 +43,7 @@ inputs:
     description: The pull request's base branch, empty on a push build
     default: ${{ github.base_ref }}
   depth:
-    description: Clone depth
+    description: Clone depth; the runner's clones are always 1
     default: '1'
 
 outputs:
@@ -68,6 +70,22 @@ runs:
         dest=${DEST:-$RUNNER_TEMP/downstream}
         mkdir -p "$dest"
 
+        seeds="${GHA_JOB_STATE_DIR:-$HOME/.gha}/downstream"
+        if [ -z "$TOKEN" ] && [ -d "$seeds" ]; then
+          for name in $DOWNSTREAMS; do
+            if [ ! -d "$seeds/$name/.git" ]; then
+              echo "::error::clone-downstream: the runner cloned no '$name' for this job; its \"Set up runner\" log says why"
+              exit 1
+            fi
+            rm -rf "${dest:?}/$name"
+            mv "$seeds/$name" "$dest/$name"
+            echo "clone-downstream: $name -> $(git -C "$dest/$name" rev-parse --abbrev-ref HEAD), cloned by the runner"
+          done
+          echo "path=$dest" >> "$GITHUB_OUTPUT"
+          exit 0
+        fi
+
+        # Runners from before downstream-seed.sh parked a token instead.
         runner_token="${GHA_JOB_STATE_DIR:-$HOME/.gha}/downstream-token"
         revoke=false
         if [ -z "$TOKEN" ] && [ -s "$runner_token" ]; then
@@ -145,7 +163,7 @@ runs:
             '(.[$n].customBranches // {})[$b] // empty' "$FILE")
 
           branch=''
-          for candidate in "$REF" "$custom" "${BASE_REF:-}" "$default_branch" master; do
+          for candidate in "$REF" "$custom" "${BASE_REF:-}" "$default_branch" main; do
             if has_branch "$repo" "$candidate"; then
               branch=$candidate
               break
