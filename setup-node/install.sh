@@ -16,6 +16,47 @@
 # version. Any other version gets the regular build. Case does not matter.
 set -euo pipefail
 
+# The version NODE_VERSION_FILE names: in package.json the node entry of
+# devEngines.runtime, volta.node or engines.node, in .tool-versions the nodejs
+# line, in any other file, e.g. .nvmrc or .node-version, the first line that is
+# not a comment.
+version_from_file() {
+  local file=$1 found
+  case "$(basename "$file")" in
+    *.json)
+      found=$(jq -r '
+        (.devEngines.runtime // empty | if type == "array" then .[] else . end
+          | select(.name == "node") | .version)
+        // .volta.node // .engines.node // empty' "$file") ;;
+    .tool-versions)
+      found=$(awk '$1 == "nodejs" || $1 == "node" { print $2; exit }' "$file") ;;
+    *)
+      found=$(sed -e 's/#.*//' -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' "$file" | awk 'NF { print; exit }') ;;
+  esac
+  found=${found%.x}
+  found=${found%.\*}
+  case "$found" in
+    ^*) found=${found#^}; found=${found%%.*} ;;
+    \~*) found=${found#\~};[[ "$found" =~ ^v?[0-9]+(\.[0-9]+)? ]] && found=${BASH_REMATCH[0]} ;;
+    =*) found=${found#=} ;;
+  esac
+  if [ -z "$found" ] || [[ "$found" =~ [[:space:]\<\>\|] ]]; then
+    echo "::error::setup-node: $file names no single version ('$found'), write e.g. 24 or ^24.1" >&2
+    return 1
+  fi
+  echo "$found"
+}
+
+if [ -z "${NODE_VERSION:-}" ] && [ -n "${NODE_VERSION_FILE:-}" ]; then
+  file=$NODE_VERSION_FILE
+  [ "${file#/}" = "$file" ] && file="${GITHUB_WORKSPACE:-.}/$file"
+  [ -f "$file" ] || { echo "::error::setup-node: node-version-file $NODE_VERSION_FILE does not exist"; exit 1; }
+  NODE_VERSION=$(version_from_file "$file")
+  echo "node-version '$NODE_VERSION' from $NODE_VERSION_FILE"
+elif [ -n "${NODE_VERSION:-}" ] && [ -n "${NODE_VERSION_FILE:-}" ]; then
+  echo "::warning::setup-node: node-version and node-version-file are both set, node-version wins"
+fi
+
 trusted=${NODE_CACHE_DIR:-/opt/gha/node-cache}
 spec=$(tr '[:upper:]' '[:lower:]' <<<"${NODE_VERSION:-}")
 spec=${spec#v}

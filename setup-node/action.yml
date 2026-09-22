@@ -44,6 +44,13 @@ inputs:
       for the pointer-compression build; empty takes the newest LTS, with pointer
       compression on x64 where available
     default: ''
+  node-version-file:
+    description: >
+      A file in the workspace to read the version spec from when node-version is empty:
+      .nvmrc or .node-version (first line), .tool-versions (the nodejs entry), or
+      package.json (devEngines.runtime, volta.node, then engines.node). ^24.1 and 24.x
+      resolve like 24, ~24.1.2 like 24.1; a range like >=20 is refused
+    default: ''
 
 outputs:
   node-version:
@@ -63,6 +70,7 @@ runs:
       shell: bash
       env:
         NODE_VERSION: ${{ inputs.node-version }}
+        NODE_VERSION_FILE: ${{ inputs.node-version-file }}
       run: '"$GITHUB_ACTION_PATH/install.sh"'
     - id: package
       shell: bash
