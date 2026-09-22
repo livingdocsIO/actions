@@ -1,0 +1,63 @@
+name: Container
+description: >
+  Runs a container with `docker run`, in the background by default, and
+  removes it again in the action's post step after printing the tail of its
+  logs. It stands in for a job's `services:` wherever a service needs a file
+  from the checkout, which `services:` cannot mount because they start before
+  the first step.
+
+  Pass `network: job.services.<id>.network` in an expression to join the
+  services' network, where `name` becomes the container's hostname. The job
+  context is not available to an action, so the caller has to hand it over.
+  Without a network, publish `ports` and reach it on 127.0.0.1.
+
+  `detach: false` runs the container to completion instead, for one-off tools
+  such as generating a certificate, and fails the step on a non-zero exit.
+
+  Relative host paths in `volumes` resolve against the workspace. `env` values
+  reach docker through its environment, never its command line.
+
+inputs:
+  image:
+    description: Image to run
+    required: true
+  name:
+    description: Network alias on `network`, and the label of the post step's log group
+    default: ''
+  network:
+    description: Docker network to join, usually job.services.<id>.network
+    default: ''
+  ports:
+    description: Published ports as host:container, one per line
+    default: ''
+  volumes:
+    description: Mounts as host:container[:options], one per line
+    default: ''
+  env:
+    description: Environment variables as KEY=VALUE, one per line
+    default: ''
+  options:
+    description: Further `docker run` options, split like a shell would
+    default: ''
+  command:
+    description: Command and arguments passed to the image, split like a shell would
+    default: ''
+  detach:
+    description: Run in the background and remove the container in the post step
+    default: 'true'
+  logs:
+    description: Log lines the post step prints before removing the container, 0 for none
+    default: '300'
+
+outputs:
+  id:
+    description: The container id, when detached
+  services:
+    description: >
+      The container as a job.services entry, keyed by `name`, when detached.
+      wait-for-datastores reads it on its own line after toJSON(job.services).
+
+runs:
+  using: node24
+  main: main.mjs
+  post: post.mjs
