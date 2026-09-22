@@ -35,6 +35,10 @@ export function split (value) {
   return args
 }
 
+export function imageName (image) {
+  return image.split('@')[0].split('/').pop().split(':')[0]
+}
+
 export function pickJobNetwork (networks) {
   const found = networks.filter((n) => n.startsWith('github_network_'))
   if (found.length > 1) {
@@ -59,7 +63,9 @@ export function buildRun (inputs, workspace) {
   const env = {}
 
   if (inputs.network) args.push('--network', inputs.network)
-  if (inputs.network && inputs.name) args.push('--network-alias', inputs.name)
+  // A one-off sharing a service's image would otherwise share its alias, and DNS would answer with both.
+  const name = inputs.name || (detach ? imageName(inputs.image) : '')
+  if (inputs.network && name) args.push('--network-alias', name)
   for (const port of lines(inputs.ports ?? '')) args.push('--publish', port)
 
   for (const volume of lines(inputs.volumes ?? '')) {
@@ -77,5 +83,5 @@ export function buildRun (inputs, workspace) {
   }
 
   args.push(...split(inputs.options ?? ''), inputs.image, ...split(inputs.command ?? ''))
-  return {args, env, detach}
+  return {args, env, detach, name}
 }

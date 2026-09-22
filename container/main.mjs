@@ -42,7 +42,6 @@ if (run.detach) {
   appendFileSync(process.env.GITHUB_STATE, `id=${id}\n`)
   const inspect = spawnSync('docker', ['inspect', '--format', '{{json .NetworkSettings.Ports}}', id], {encoding: 'utf8'})
   const ports = inspect.status === 0 ? JSON.parse(inspect.stdout) : {}
-  const key = inputs.name || inputs.image.split('/').pop().split(':')[0]
-  const services = serviceEntry(key, id, inputs.network, ports)
+  const services = serviceEntry(run.name, id, inputs.network, ports)
   appendFileSync(process.env.GITHUB_OUTPUT, `id=${id}\nservices=${JSON.stringify(services)}\n`)
 }

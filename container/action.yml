@@ -6,8 +6,9 @@ description: >
   from the checkout, which `services:` cannot mount because they start before
   the first step.
 
-  It joins the job's network, where `name` becomes the container's hostname
-  next to the service containers. The job context is not available to an
+  It joins the job's network, where `name`, by default the image's name,
+  becomes the container's hostname next to the service containers. The job
+  context is not available to an
   action, so it finds that network by the name the runner and its container
   hooks both give it, github_network_<id>. More than one fails the step unless
   `network` names one, as job.services.<id>.network in an expression. A job
@@ -25,7 +26,10 @@ inputs:
     description: Image to run
     required: true
   name:
-    description: Network alias on `network`, and the label of the post step's log group
+    description: >
+      Network alias on `network`, and the key of the `services` output. A
+      detached container defaults to the image name without registry, path and
+      tag, e.g. redis for redis:8-alpine; a one-off gets no alias unless named.
     default: ''
   network:
     description: Docker network to join, the job's own network if empty
