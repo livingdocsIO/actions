@@ -1,0 +1,87 @@
+name: Cached image build
+description: >
+  docker/build-push-action with this pool's cache configuration baked in: layer
+  cache in the hosts' build-cache registries, under a repository named after
+  the job's own, which the pre-job hook logged the job into with a token naming
+  exactly that repository. Workflows pass what is specific to their image; the
+  caching strategy lives here, so changing it is one commit rather than one per
+  repo.
+
+  Deliberately NOT a patched copy of docker/build-push-action injected at job
+  setup. Rewriting a SHA-pinned action underneath a workflow makes the pin a
+  lie, breaks on every upstream bump, and is invisible to anyone reading the
+  workflow — and it would buy no isolation, because a job owns the inner Docker
+  daemon and can read or replace anything in its own container anyway. Nothing
+  here is a secret: the registry token in the job's docker config is scoped to
+  its repository, so a job overriding these inputs can only affect its own
+  repository's cache namespace.
+
+inputs:
+  context:
+    description: Build context
+    default: .
+  file:
+    description: Path to the Dockerfile
+    default: ''
+  tags:
+    description: Newline- or comma-separated image tags
+    required: true
+  load:
+    description: Load the result into the job's Docker daemon (needed by a later `docker run`)
+    default: 'false'
+  push:
+    description: Push the result to the registry
+    default: 'false'
+  target:
+    description: Target build stage
+    default: ''
+  build-args:
+    description: Build arguments, one per line
+    default: ''
+  secrets:
+    description: Build secrets, one per line (e.g. NPM_TOKEN=...)
+    default: ''
+  cache-scope:
+    description: >
+      Cache tag, one per image. Layers are shared regardless — the registry
+      stores a blob once however many tags reference it — but two images sharing
+      a tag overwrite each other's cache manifest, so each image wants its own
+      name. Branches share the tag: a stale manifest only costs hits, never
+      correctness, since every entry is content-addressed.
+    required: true
+  cache-mode:
+    description: '`max` caches intermediate stages too (bigger, much better hit rate); `min` only the final image'
+    default: max
+  cache:
+    description: >
+      `read-write` (default) imports and exports. `read` imports only — for jobs
+      that should never write, if the cache budget ever needs protecting from
+      short-lived branches. `off` disables it.
+    default: read-write
+
+runs:
+  using: composite
+  steps:
+    - id: cache
+      shell: bash
+      run: '"$GITHUB_ACTION_PATH/cache-refs.sh" "$SCOPE" "$MODE" "$POLICY" >> "$GITHUB_OUTPUT"'
+      env:
+        SCOPE: ${{ inputs.cache-scope }}
+        MODE: ${{ inputs.cache-mode }}
+        POLICY: ${{ inputs.cache }}
+    - uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
+      with:
+        context: ${{ inputs.context }}
+        file: ${{ inputs.file }}
+        tags: ${{ inputs.tags }}
+        load: ${{ inputs.load }}
+        push: ${{ inputs.push }}
+        target: ${{ inputs.target }}
+        build-args: ${{ inputs.build-args }}
+        secrets: ${{ inputs.secrets }}
+        # No setup-buildx-action anywhere: the runner's default builder already
+        # points at the shared BuildKit daemon, and creating one here would swap
+        # a warm cache for a cold per-job container.
+        provenance: false
+        cache-from: ${{ steps.cache.outputs.from }}
+        cache-to: ${{ steps.cache.outputs.to }}
