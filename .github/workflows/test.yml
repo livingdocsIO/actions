@@ -49,11 +49,11 @@ jobs:
       # action installs its own; 24-pc is releasable, so the action uses it.
       matrix:
         include:
-          - job-node: ''
+          - job-node: ""
           - job-node: lts-1
-            node-installed: 'true'
+            node-installed: "true"
           - job-node: 24-pc
-            node-installed: 'false'
+            node-installed: "false"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -84,15 +84,15 @@ jobs:
       - id: preset
         uses: ./semantic-release
         with:
-          dry-run: 'true'
+          dry-run: "true"
           working-directory: .fixture
       # The repository's own plugin list, with a plugin the action does not pin.
       - id: own-config
         uses: ./semantic-release
         with:
           preset: none
-          extra-plugins: '@semantic-release/exec@7.1.0'
-          dry-run: 'true'
+          extra-plugins: "@semantic-release/exec@7.1.0"
+          dry-run: "true"
           working-directory: .fixture-own-config
       - name: No credentials left behind
         run: |
@@ -164,7 +164,7 @@ jobs:
           tags: actions-build-test:${{ github.run_id }}
           build-args: GREETING=built by ./build
           cache-scope: actions-build-test
-          load: 'true'
+          load: "true"
       - name: The image was loaded
         env:
           IMAGE: actions-build-test:${{ github.run_id }}
@@ -185,7 +185,6 @@ jobs:
           }
           check revision "$GITHUB_SHA"
           check source "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
-          check vendor "$GITHUB_REPOSITORY_OWNER"
           check title "$REPO_NAME"
 
       # Distinct build-args so neither of these is a straight cache hit of the
@@ -204,7 +203,7 @@ jobs:
           tags: actions-build-test-oci:${{ github.run_id }}
           build-args: GREETING=without provenance
           cache-scope: actions-build-test
-          provenance: 'false'
+          provenance: "false"
           outputs: type=oci,dest=/tmp/without-provenance.tar
       # An attestation is a manifest the index binds to the image it describes
       # with a vnd.docker.reference.type=attestation-manifest annotation, and
