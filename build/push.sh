@@ -16,6 +16,13 @@ curl -fsSL --retry 3 -o "$bin/crane.tar.gz" \
 echo "$sha  $bin/crane.tar.gz" | sha256sum -c --quiet - || { echo "::error::build: crane checksum mismatch"; exit 1; }
 tar -xzf "$bin/crane.tar.gz" -C "$bin" crane
 
+# The OCI exporter lists the image once per tag, all under the same digest.
+index="$LAYOUT/index.json"
+if [ "$(jq '[.manifests[].digest] | unique | length' "$index")" != 1 ]; then
+  echo "::error::build: the OCI layout holds more than one image"; exit 1
+fi
+jq '.manifests |= .[:1]' "$index" > "$index.tmp" && mv "$index.tmp" "$index"
+
 digest=""
 for tag in $(printf '%s\n' "$TAGS" | tr ',' '\n' | tr -d ' \t\r' | grep . || true); do
   ref=$("$bin/crane" push "$LAYOUT" "$tag")
