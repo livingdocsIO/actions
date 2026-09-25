@@ -1,0 +1,11 @@
+{
+  "name": "@livingdocs/semantic-release-presets",
+  "private": true,
+  "type": "commonjs",
+  "exports": {
+    "./github": "./github.cjs",
+    "./github-verify": "./github-verify.cjs",
+    "./npm-github": "./npm-github.cjs",
+    "./npm-github-verify": "./npm-github-verify.cjs"
+  }
+}

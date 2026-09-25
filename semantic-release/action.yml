@@ -5,19 +5,21 @@ description: >
   @semantic-release/github 12.0.9, commit-analyzer 13.0.1 and
   release-notes-generator 14.1.1, and the image's presets and plugins.
 
-  `preset` is the shareable config the release extends:
+  The repository's own semantic-release config, package.json `release` or a
+  .releaserc in `working-directory`, is read as with the image, `extends`
+  included. The image's presets resolve under its package name, e.g.
+  `"extends": "@livingdocs/semantic-release-presets/github-verify"`:
 
-  - `npm-github-verify` (default): analyze commits, release notes, build info,
-    patch releases only from release-* branches, publish to npm, GitHub release
+  - `npm-github-verify`: analyze commits, release notes, build info, patch
+    releases only from release-* branches, publish to npm, GitHub release
   - `npm-github`: the same without the release-* restriction
   - `github-verify`, `github`: the same two without npm
-  - `none`: only the repository's own config
 
-  The repository's own semantic-release config, package.json `release` or a
-  .releaserc in `working-directory`, is read as always and wins over the
-  preset: `branches` there sets the release branches, `plugins` there replaces
-  the preset's list. Plugins it names resolve from this action's install, so
-  one the action does not pin goes into `extra-plugins`.
+  `preset` names one of them to extend instead of the config's own `extends`.
+  The rest of the config wins over the preset: `branches` there sets the
+  release branches, `plugins` there replaces the preset's list. Plugins it
+  names resolve from this action's install, so one the action does not pin
+  goes into `extra-plugins`.
 
   The build-info plugin writes the CI run's details into package.json under
   `ci` before npm packs it. The release-* restriction refuses a release other
@@ -46,8 +48,10 @@ description: >
 
 inputs:
   preset:
-    description: npm-github-verify, npm-github, github-verify, github or none
-    default: npm-github-verify
+    description: >
+      npm-github-verify, npm-github, github-verify or github to extend in place
+      of the repository config's `extends`; empty keeps the config's own
+    default: ''
   dry-run:
     description: true runs semantic-release --dry-run, which publishes, tags and comments nothing
     default: 'false'

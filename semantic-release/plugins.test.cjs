@@ -38,7 +38,7 @@ test('build-info writes the CI run into package.json', async () => {
 })
 
 test('every preset names only plugins its install resolves', () => {
-  for (const file of fs.readdirSync(path.join(__dirname, 'presets'))) {
+  for (const file of fs.readdirSync(path.join(__dirname, 'presets')).filter((f) => f.endsWith('.cjs'))) {
     const preset = path.join(__dirname, 'presets', file)
     for (const plugin of require(preset).plugins) {
       const name = Array.isArray(plugin) ? plugin[0] : plugin
@@ -50,7 +50,7 @@ test('every preset names only plugins its install resolves', () => {
 // The image's hook was never called by semantic-release. This runs the real
 // CLI in a scratch repository to prove verifyRelease is. A child process,
 // because semantic-release writes to process.stdout, which node --test reads.
-function releaseDryRun(commitMessage) {
+function releaseDryRun(commitMessage, release = {plugins: ['@semantic-release/commit-analyzer', [require.resolve('./plugins/whitelist.cjs'), releaseBranches]]}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'whitelist-'))
   const origin = path.join(dir, 'origin.git')
   const cwd = path.join(dir, 'work')
@@ -67,11 +67,7 @@ function releaseDryRun(commitMessage) {
   git('push', '-q', '--tags', 'origin', 'release-1')
   fs.writeFileSync(
     path.join(cwd, '.releaserc.json'),
-    JSON.stringify({
-      branches: ['release-1'],
-      repositoryUrl: origin,
-      plugins: ['@semantic-release/commit-analyzer', [require.resolve('./plugins/whitelist.cjs'), releaseBranches]]
-    })
+    JSON.stringify({branches: ['release-1'], repositoryUrl: origin, ...release})
   )
   const cli = require.resolve('semantic-release/bin/semantic-release.js')
   const env = {PATH: process.env.PATH, HOME: process.env.HOME}
@@ -92,4 +88,12 @@ test('semantic-release releases a fix on a release branch', () => {
   const {status, output} = releaseDryRun('fix: small')
   assert.equal(status, 0, output)
   assert.match(output, /next release version is 1\.0\.1/)
+})
+
+// Without a GitHub token the preset's github plugin stops the run, but only
+// after semantic-release loaded every plugin the preset names.
+test('a repository config extends the presets by the image package name', () => {
+  const {output} = releaseDryRun('fix: small', {extends: '@livingdocs/semantic-release-presets/github-verify'})
+  assert.match(output, /Loaded plugin "verifyRelease" from ".*whitelist\.cjs"/, output)
+  assert.match(output, /Loaded plugin "prepare" from ".*build-info\.cjs"/, output)
 })

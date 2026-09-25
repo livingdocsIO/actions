@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Runs semantic-release from the install in RELEASE_DIR, in the consumer's
-# working directory, with the chosen preset as the shareable config it extends.
+# working directory, with the chosen preset, if any, as the shareable config it
+# extends in place of the repository config's own `extends`.
 set -euo pipefail
 
 [ -n "$NODE_BIN" ] && export PATH="$NODE_BIN:$PATH"
@@ -21,7 +22,7 @@ unset JOB_TOKEN
 
 args=()
 case "$PRESET" in
-  none) ;;
+  '') ;;
   github | github-verify | npm-github | npm-github-verify) args+=(--extends "$RELEASE_DIR/presets/$PRESET.cjs") ;;
   *) echo "::error::semantic-release: unknown preset '$PRESET'"; exit 1 ;;
 esac
