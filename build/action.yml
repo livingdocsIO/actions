@@ -7,56 +7,12 @@ inputs:
   file:
     description: Path to the Dockerfile
     default: ''
-  images:
-    description: >
-      Image name(s) the tags are built on, one per line, without a tag
-      (e.g. `livingdocs/server`). `tag-strategy` is rendered against each.
-    default: ''
-  tag-strategy:
-    description: >
-      docker/metadata-action's `tags` input: one strategy per line, rendered
-      against `images`. The default gives every build the full commit sha,
-      plus the release version on a git tag, the branch on a branch, or
-      `pr-<n>` on a pull request — each sanitized into a legal tag.
-
-      `type=semver` renders the parsed version rather than the ref, which
-      drops the `v` semantic-release puts on the git tag: `v1.2.3` publishes
-      as `1.2.3`. A prerelease keeps its suffix (`v2.1.0-rc.1` -> `2.1.0-rc.1`),
-      and a git tag that is not semver matches no strategy at all, publishing
-      the image under its sha alone.
-
-      Order here is cosmetic: metadata-action sorts by each type's priority
-      (semver 900, ref 600, sha 100), and the highest that matches becomes
-      org.opencontainers.image.version — so a build is versioned by the
-      release or ref it came from, not by a sha that repeats what .revision
-      already says.
-
-      Floating tags (`{{major}}.{{minor}}`, `{{major}}`) are deliberately
-      absent: like `latest`, they move what an existing tag resolves to, which
-      is a release decision rather than a build one.
-    default: |
-      type=semver,pattern={{version}}
-      type=ref,event=branch,prefix=branch-
-      type=ref,event=pr,prefix=pr-
-      type=sha,format=short,prefix=sha-
-  tag-flavor:
-    description: >
-      docker/metadata-action's `flavor` input: `prefix=`, `suffix=` and
-      `latest=` applied across `tag-strategy`.
-
-      `latest=false` by default, against metadata-action's own `auto`, which
-      moves `<image>:latest` on every git tag push. Moving `latest` republishes
-      what an unpinned `docker pull` resolves to, so it is a release decision
-      for the workflow that knows the release, not a side effect of tagging.
-      Pass `latest=auto` to restore it, or `latest=true` to move it on every
-      build.
-    default: latest=false
   tags:
     description: >
-      Fully rendered image tags, newline- or comma-separated, replacing
-      anything `images` and `tag-strategy` would generate. For a tag no
-      strategy expresses; pass `images` otherwise.
-    default: ''
+      Image tags, newline- or comma-separated. The first one's image name
+      keys the layer cache, and its tag is the default
+      org.opencontainers.image.version.
+    required: true
   load:
     description: Load the result into the job's Docker daemon (needed by a later `docker run`)
     default: 'false'
@@ -85,35 +41,13 @@ inputs:
     description: >
       Image labels, one `key=value` per line, added after the ones the action
       derives itself, and replacing any it repeats.
+
+      Derived: org.opencontainers.image.title, .description, .url and
+      .licenses from the repository; .source, .revision and .created from the
+      job; .version from the first tag.
     default: ''
   version:
-    description: >
-      Overrides org.opencontainers.image.version, which is otherwise the
-      highest-priority tag `tag-strategy` produced: the semver version on a
-      git tag, the branch on a branch build, `pr-<n>` on a pull request.
-    default: ''
-  cache-scope:
-    description: >
-      Cache tag, one per image. Defaults to the image's own name, read from the
-      first tag the build will push — the repository is already the cache ref's
-      path, so the tag only has to separate images built out of the same
-      repository. Pass one when a repository builds two images under a single
-      name, or when two repositories should read each other's cache.
-
-      Layers are shared regardless — the registry stores a blob once however
-      many tags reference it — but two images sharing a tag overwrite each
-      other's cache manifest, so each image wants its own name.
-
-      The branch is added to it, not passed here: the default branch writes
-      `<scope>`, every other branch writes `<scope>--<branch>` and imports both,
-      so branches start warm off the default branch without overwriting what it
-      or each other exported. The hosts expire the branch
-      tags after two days; the stable one is kept, because it is read on every
-      branch build and only written on the default branch, so its age says
-      nothing about whether it is still in use.
-
-      Nothing is ever keyed by commit: a tag written under the commit that
-      produced it is only ever read back by a rebuild of that same commit.
+    description: Overrides org.opencontainers.image.version, otherwise the first tag's own tag part
     default: ''
   cache-mode:
     description: '`max` caches intermediate stages too (bigger, much better hit rate); `min` only the final image'
@@ -139,16 +73,7 @@ outputs:
 runs:
   using: composite
   steps:
-    - id: meta
-      uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
-      with:
-        images: ${{ inputs.images }}
-        tags: ${{ inputs.tag-strategy }}
-        flavor: ${{ inputs.tag-flavor }}
-        labels: |
-          org.opencontainers.image.created={{commit_date 'YYYY-MM-DDTHH:mm:ss.SSS[Z]'}}
-
-    - name: Log in to Docker Hub via OIDC
+    - name: Log in to Docker Hub using OIDC
       if: ${{ inputs.dockerhub-username != '' }}
       uses: docker/login-action@dbcb813823bdd20940b903addbd779551569679f # v4.6.0
       env:
@@ -156,77 +81,80 @@ runs:
       with:
         username: "${{ inputs.dockerhub-username }}"
 
-    - id: cache
+    - id: prepare
       shell: bash
       env:
-        SCOPE: ${{ inputs.cache-scope }}
+        GH_TOKEN: ${{ github.token }}
+        CONTEXT: ${{ inputs.context }}
+        TAGS: ${{ inputs.tags }}
         MODE: ${{ inputs.cache-mode }}
         POLICY: ${{ inputs.cache }}
-        TAGS: ${{ inputs.tags || steps.meta.outputs.tags }}
-        REF_NAME: ${{ github.ref_name }}
-        DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        OUTPUTS: ${{ inputs.outputs }}
+        PUSH: ${{ inputs.push }}
+        LOAD: ${{ inputs.load }}
+        PROVENANCE: ${{ inputs.provenance }}
+        LABELS: ${{ inputs.labels }}
+        VERSION: ${{ inputs.version }}
+        REF_TYPE: ${{ github.ref_type }}
+        REF_NAME: ${{ github.head_ref || github.ref_name }}
+        PR_BASE: ${{ github.base_ref }}
+        PUSH_BASE: ${{ github.event.base_ref }}
       run: |
         set -euo pipefail
-        namespace="${REGISTRY_NAMESPACE:-buildcache}"
-        repo=$(printf '%s' "${GITHUB_REPOSITORY:-}" | tr '[:upper:]' '[:lower:]')
-
-        # Same normalization metadata-action applies, but keyed off the ref
-        # rather than its `version` output: that is a tag-strategy result, so
-        # editing `tag-strategy` would move every branch's cache key.
-        tag_safe() { printf '%s' "$1" | tr '[:upper:]' '[:lower:]' | tr -c '[:alnum:]._-' '-'; }
-
-        scope="$SCOPE"
-        if [ -z "$scope" ]; then
-          scope=$(printf '%s\n' "$TAGS" | tr ',' '\n' | tr -d '[:space:]' | grep -m1 . || true)
-          scope=${scope##*/}
-          scope=${scope%%:*}
-          scope=$(tag_safe "$scope")
-        fi
-        if [ -z "$scope" ]; then
-          echo "::error::build: no image name to key the cache on — pass images, tags or cache-scope" >&2
+        first_tag=$(printf '%s\n' "$TAGS" | tr ',' '\n' | tr -d ' \t\r' | grep -m1 . || true)
+        if [ -z "$first_tag" ]; then
+          echo "::error::build: no image tags" >&2
           exit 1
         fi
+        image=$first_tag
+        case "${first_tag##*/}" in *:*) image=${first_tag%:*} ;; esac
+        if [ -z "$VERSION" ] && [ "$image" != "$first_tag" ]; then VERSION=${first_tag##*:}; fi
 
-        # 128 characters is the tag limit. Truncating the branch rather than
-        # the whole tag keeps the image name and the `--` marker intact on a
-        # long branch name. The `--` is what gha-prune.sh on the runner hosts
-        # matches to expire branch tags; renaming it here strands every branch
-        # tag there, since the stable tag it would then look like is never
-        # expired.
-        branch=""
-        if [ -n "$REF_NAME" ] && [ "$REF_NAME" != "$DEFAULT_BRANCH" ]; then
-          branch="${scope}--$(tag_safe "$REF_NAME")"
-          branch=${branch:0:128}
+        repo_json=$(gh api "repos/$GITHUB_REPOSITORY")
+        default_branch=$(jq -r .default_branch <<< "$repo_json")
+
+        # t: tag, m: default branch, b: any other branch. The image is part of
+        # the key so a repository building several images keeps them apart.
+        key() { echo "$1$(printf '%s' "$image:$2" | md5sum | cut -c1-7)"; }
+        branch_key() {
+          if [ "$1" = "$default_branch" ]; then key m "$1"; else key b "$1"; fi
+        }
+
+        if [ "$REF_TYPE" = tag ]; then write=$(key t "$REF_NAME"); else write=$(branch_key "$REF_NAME"); fi
+
+        # A cache manifest is only found under its exact ref, so a build also
+        # imports the branches its commit came through: those whose tip is the
+        # commit or the parent a merge brought in.
+        related="$PR_BASE ${PUSH_BASE#refs/heads/}"
+        points_at=()
+        for c in "$GITHUB_SHA" "$GITHUB_SHA^2"; do
+          c=$(git -C "$CONTEXT" rev-parse -q --verify "$c^{commit}" 2>/dev/null) || continue
+          points_at+=(--points-at="$c")
+        done
+        if [ ${#points_at[@]} -gt 0 ]; then
+          related="$related $(git -C "$CONTEXT" for-each-ref "${points_at[@]}" \
+            --format='%(refname:lstrip=3)' refs/remotes/origin 2>/dev/null | grep -vx HEAD || true)"
         fi
+        keys=$(for b in $related; do branch_key "$b"; done)
+        keys=$(printf '%s\n' "$write" $keys "$(branch_key "$default_branch")" | awk '!seen[$0]++')
 
-        # Empty when the host has no registries: the build then runs on the
-        # daemon's own cache alone.
+        # `/` stays: the hosts scope the job's registry token to exactly
+        # <namespace>/<owner>/<repo>
+        repo=$(printf '%s' "$GITHUB_REPOSITORY" | tr '[:upper:]' '[:lower:]' | tr -c '[:alnum:]._/-' '-')
+
         from="" to=""
-        if [ -n "${BUILD_REGISTRIES:-}" ] && [ -n "$repo" ] && [ "$POLICY" != off ]; then
+        if [ -n "${BUILD_REGISTRIES:-}" ] && [ "$POLICY" != off ]; then
           for reg in $BUILD_REGISTRIES; do
-            stable="$reg/$namespace/$repo:$scope"
-            write="$stable"
-            [ -n "$branch" ] && write="$reg/$namespace/$repo:$branch"
+            base="$reg/${REGISTRY_NAMESPACE:-buildcache}/$repo"
             # registry.insecure: plain HTTP on a private address, without a
             # buildkitd config entry per registry. ignore-error: a registry
             # that is down costs the cache, never the build.
-            for ref in ${branch:+"$write"} "$stable"; do
-              from="${from:+$from$'\n'}type=registry,ref=$ref,registry.insecure=true"
+            for k in $keys; do
+              from="${from:+$from$'\n'}type=registry,ref=$base:$k,registry.insecure=true"
             done
             [ "$POLICY" = read-write ] &&
-              to="${to:+$to$'\n'}type=registry,ref=$write,mode=$MODE,compression=zstd,oci-mediatypes=true,image-manifest=true,ignore-error=true,registry.insecure=true"
+              to="${to:+$to$'\n'}type=registry,ref=$base:$write,mode=$MODE,compression=zstd,oci-mediatypes=true,image-manifest=true,ignore-error=true,registry.insecure=true"
           done
-        fi
-
-        # Heredocs because the runner never decodes a %0A there.
-        printf 'from<<CACHE_REFS_EOF\n%s\nCACHE_REFS_EOF\nto<<CACHE_REFS_EOF\n%s\nCACHE_REFS_EOF\n' \
-          "$from" "$to" >> "$GITHUB_OUTPUT"
-    - id: output
-      shell: bash
-      run: |
-        if [ -z "$TAGS" ]; then
-          echo "::error::build: no image tags — pass images, or tags to override the strategy" >&2
-          exit 1
         fi
 
         out="$OUTPUTS"
@@ -244,38 +172,42 @@ runs:
           *type=docker*) provenance=false ;;
         esac
 
-        printf 'outputs<<OUTPUTS_EOF\n%s\nOUTPUTS_EOF\n' "$out" >> "$GITHUB_OUTPUT"
-        echo "provenance=$provenance" >> "$GITHUB_OUTPUT"
+        created=$(git -C "$CONTEXT" log -1 --format=%cI 2>/dev/null || true)
 
-        # Last line for a key wins in buildx, so each source overrides the one
-        # before it: derived, then an explicit version, then the caller's.
+        # Heredocs because the runner never decodes a %0A there. Last line for
+        # a key wins in buildx, so the caller's labels override the derived ones.
         {
+          printf 'from<<CACHE_EOF\n%s\nCACHE_EOF\n' "$from"
+          printf 'to<<CACHE_EOF\n%s\nCACHE_EOF\n' "$to"
+          printf 'outputs<<OUTPUTS_EOF\n%s\nOUTPUTS_EOF\n' "$out"
+          echo "provenance=$provenance"
           echo "labels<<LABELS_EOF"
-          if [ -n "$META_LABELS" ]; then echo "$META_LABELS"; fi
+          jq -r '[
+              ["title", .name],
+              ["description", .description],
+              ["url", ((.homepage | select(. != null and . != "")) // .html_url)],
+              ["licenses", .license.spdx_id]
+            ][] | select(.[1] != null and .[1] != "" and .[1] != "NOASSERTION")
+            | "org.opencontainers.image.\(.[0])=\(.[1])"' <<< "$repo_json"
+          echo "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
+          echo "org.opencontainers.image.revision=$GITHUB_SHA"
+          if [ -n "$created" ]; then echo "org.opencontainers.image.created=$created"; fi
           if [ -n "$VERSION" ]; then echo "org.opencontainers.image.version=$VERSION"; fi
           if [ -n "$LABELS" ]; then echo "$LABELS"; fi
           echo "LABELS_EOF"
         } >> "$GITHUB_OUTPUT"
-      env:
-        OUTPUTS: ${{ inputs.outputs }}
-        PUSH: ${{ inputs.push }}
-        LOAD: ${{ inputs.load }}
-        PROVENANCE: ${{ inputs.provenance }}
-        LABELS: ${{ inputs.labels }}
-        META_LABELS: ${{ steps.meta.outputs.labels }}
-        VERSION: ${{ inputs.version }}
-        TAGS: ${{ inputs.tags || steps.meta.outputs.tags }}
+
     - id: build
       uses: docker/build-push-action@53b7df96c91f9c12dcc8a07bcb9ccacbed38856a # v7.3.0
       with:
         context: ${{ inputs.context }}
         file: ${{ inputs.file }}
-        tags: ${{ inputs.tags || steps.meta.outputs.tags }}
-        outputs: ${{ steps.output.outputs.outputs }}
+        tags: ${{ inputs.tags }}
+        outputs: ${{ steps.prepare.outputs.outputs }}
         target: ${{ inputs.target }}
         build-args: ${{ inputs.build-args }}
         secrets: ${{ inputs.secrets }}
-        labels: ${{ steps.output.outputs.labels }}
-        provenance: ${{ inputs.provenance }}
-        cache-from: ${{ steps.cache.outputs.from }}
-        cache-to: ${{ steps.cache.outputs.to }}
+        labels: ${{ steps.prepare.outputs.labels }}
+        provenance: ${{ steps.prepare.outputs.provenance }}
+        cache-from: ${{ steps.prepare.outputs.from }}
+        cache-to: ${{ steps.prepare.outputs.to }}

@@ -3,13 +3,16 @@
 # `ref-preference`, and puts the runner's clone of another repository in place
 # of a fetch. Prints `ref` and `seeded` to $GITHUB_OUTPUT.
 set -euo pipefail
-
 lc() { printf '%s' "$1" | tr '[:upper:]' '[:lower:]'; }
+
 repo=$(lc "$REPOSITORY")
 own=$(lc "$GITHUB_REPOSITORY")
 seed="${GHA_JOB_STATE_DIR:-$HOME/.gha}/repos/${repo#*/}"
-
 seeded=false
+
+ref="$REF"
+candidates=$(printf '%s\n' "$REF_PREFERENCE" | sed 's/^[[:space:]]*//; s/[[:space:]]*$//; /^$/d' | awk '!seen[$0]++')
+
 if [ "$repo" != "$own" ] && [ "${repo%%/*}" = "${own%%/*}" ] && [ "$OWN_TOKEN" = true ]; then
   if [ -d "$seed/.git" ]; then
     seeded=true
@@ -17,6 +20,7 @@ if [ "$repo" != "$own" ] && [ "${repo%%/*}" = "${own%%/*}" ] && [ "$OWN_TOKEN" =
     echo "::notice::checkout: the runner cloned no $REPOSITORY for this job; its \"Set up runner\" log says why"
   fi
 fi
+
 
 branches() {
   if $seeded; then
@@ -30,9 +34,6 @@ branches() {
   fi
 }
 
-ref="$REF"
-# One branch per line: a branch name may hold a comma, never a newline or a space.
-candidates=$(printf '%s\n' "$REF_PREFERENCE" | sed 's/^[[:space:]]*//; s/[[:space:]]*$//; /^$/d' | awk '!seen[$0]++')
 if [ -z "$ref" ] && [ -n "$candidates" ]; then
   heads=$(branches)
   while IFS= read -r candidate; do

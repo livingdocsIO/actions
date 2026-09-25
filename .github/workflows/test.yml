@@ -18,10 +18,7 @@ jobs:
       matrix:
         action: [container, semantic-release, semantic-release-check]
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          fetch-depth: 0
-          persist-credentials: false
+      - uses: livingdocsIO/actions/checkout@86efd8a9b04836f484d034ada991a77f8fb793a1
       - uses: ./setup-node
       # A literal `npm ci` in a workflow is what makes the runners' npm cache
       # pick up this repository's lockfiles, and with them every action's
@@ -55,10 +52,7 @@ jobs:
           - job-node: 24-pc
             node-installed: "false"
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          fetch-depth: 0
-          persist-credentials: false
+      - uses: livingdocsIO/actions/checkout@86efd8a9b04836f484d034ada991a77f8fb793a1
       - id: node
         if: matrix.job-node
         uses: ./setup-node
@@ -148,9 +142,7 @@ jobs:
     runs-on: self-hosted
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          persist-credentials: false
+      - uses: livingdocsIO/actions/checkout@86efd8a9b04836f484d034ada991a77f8fb793a1
       - name: Fixture
         run: |
           mkdir .fixture-build
@@ -163,15 +155,12 @@ jobs:
           context: .fixture-build
           tags: actions-build-test:${{ github.run_id }}
           build-args: GREETING=built by ./build
-          cache-scope: actions-build-test
           load: "true"
       - name: The image was loaded
         env:
           IMAGE: actions-build-test:${{ github.run_id }}
         run: test "$(docker run --rm "$IMAGE" cat /greeting)" = "built by ./build"
 
-      # The fixture context has no package.json and this repository has none at
-      # its root, so title and description here come from the event payload.
       - name: The image says where it came from
         env:
           IMAGE: actions-build-test:${{ github.run_id }}
@@ -186,6 +175,7 @@ jobs:
           check revision "$GITHUB_SHA"
           check source "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
           check title "$REPO_NAME"
+          check version "$GITHUB_RUN_ID"
 
       # Distinct build-args so neither of these is a straight cache hit of the
       # build above: what a fully cached result carries is a separate question
@@ -195,14 +185,12 @@ jobs:
           context: .fixture-build
           tags: actions-build-test-oci:${{ github.run_id }}
           build-args: GREETING=with provenance
-          cache-scope: actions-build-test
           outputs: type=oci,dest=/tmp/with-provenance.tar
       - uses: ./build
         with:
           context: .fixture-build
           tags: actions-build-test-oci:${{ github.run_id }}
           build-args: GREETING=without provenance
-          cache-scope: actions-build-test
           provenance: "false"
           outputs: type=oci,dest=/tmp/without-provenance.tar
       # An attestation is a manifest the index binds to the image it describes
@@ -233,9 +221,7 @@ jobs:
     runs-on: self-hosted
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          persist-credentials: false
+      - uses: livingdocsIO/actions/checkout@86efd8a9b04836f484d034ada991a77f8fb793a1
       - name: Fixture
         run: |
           echo '{"name": "fixture", "version": "1.2.3", "release": {"branches": [{"name": "no-such-branch"}]}}' > package.json
