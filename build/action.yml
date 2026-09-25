@@ -65,7 +65,7 @@ inputs:
 outputs:
   digest:
     description: The image digest, as actions/attest-build-provenance takes it in subject-digest
-    value: ${{ steps.build.outputs.digest }}
+    value: ${{ steps.push.outputs.digest || steps.build.outputs.digest }}
   metadata:
     description: Build result metadata, as docker/build-push-action reports it
     value: ${{ steps.build.outputs.metadata }}
@@ -157,9 +157,16 @@ runs:
           done
         fi
 
-        out="$OUTPUTS"
+        # A push goes through crane from an OCI layout, not BuildKit: the hosts'
+        # shared BuildKit mounts layers from any repository it pushed them to
+        # before, and Docker Hub refuses the whole push when the job's token may
+        # not pull that repository.
+        out="$OUTPUTS" layout=""
         if [ -z "$out" ]; then
-          [ "$PUSH" = true ] && out="type=image,push=true,compression=zstd,compression-level=3"
+          if [ "$PUSH" = true ]; then
+            layout="$(mktemp -d "$RUNNER_TEMP/build.XXXXXX")/image"
+            out="type=oci,dest=$layout,tar=false,compression=zstd,compression-level=3,oci-mediatypes=true"
+          fi
           [ "$LOAD" = true ] && out="${out:+$out$'\n'}type=docker"
         fi
 
@@ -180,6 +187,7 @@ runs:
           printf 'from<<CACHE_EOF\n%s\nCACHE_EOF\n' "$from"
           printf 'to<<CACHE_EOF\n%s\nCACHE_EOF\n' "$to"
           printf 'outputs<<OUTPUTS_EOF\n%s\nOUTPUTS_EOF\n' "$out"
+          echo "layout=$layout"
           echo "provenance=$provenance"
           echo "labels<<LABELS_EOF"
           jq -r '[
@@ -211,3 +219,11 @@ runs:
         provenance: ${{ steps.prepare.outputs.provenance }}
         cache-from: ${{ steps.prepare.outputs.from }}
         cache-to: ${{ steps.prepare.outputs.to }}
+
+    - id: push
+      if: ${{ steps.prepare.outputs.layout != '' }}
+      shell: bash
+      env:
+        LAYOUT: ${{ steps.prepare.outputs.layout }}
+        TAGS: ${{ inputs.tags }}
+      run: '"$GITHUB_ACTION_PATH/push.sh"'
