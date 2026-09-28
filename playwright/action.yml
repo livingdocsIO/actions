@@ -84,9 +84,10 @@ inputs:
     default: ''
   viewer-url:
     description: >
-      Base URL of an Artifact Viewer instance; logged links then open the trace
-      there instead of GitHub's artifact page
-    default: ''
+      Base URL of an Artifact Viewer instance, which opens the traces of an
+      artifact; logged links go there, and the summary links it next to
+      GitHub's download. Empty to link only the download
+    default: https://playwright.livingdocs.io
   title:
     description: Heading of the table in the job summary
     default: Playwright failures

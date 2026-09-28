@@ -174,11 +174,11 @@ test('uploads each ready attempt once as a zip, logs its link and summarizes', a
 
   await reporter.onEnd()
   assert.deepEqual(result.attachments.slice(1).map((a) => [a.name, a.contentType, a.body.toString()]), [
-    ['artifact', 'text/plain', 'https://traces.example.com/acme/web/actions/runs/42/artifacts/101']
+    ['Playwright Viewer', 'text/plain', 'https://traces.example.com/acme/web/actions/runs/42/artifacts/101']
   ])
 
   const table = summary(cfg.title, outbox.uploaded)
-  assert.match(table, /\| checkout\.spec\.js › checkout › pays with a saved card \| chromium \| 0 \| timedOut \| Test timeout of 30000ms exceeded\. \| \[Open\]\(https:\/\/traces\.example\.com\/acme\/web\/actions\/runs\/42\/artifacts\/101\) \|/)
+  assert.match(table, /\| checkout\.spec\.js › checkout › pays with a saved card \| chromium \| 0 \| timedOut \| Test timeout of 30000ms exceeded\. \| \[View Traces\]\(https:\/\/traces\.example\.com\/acme\/web\/actions\/runs\/42\/artifacts\/101\) · \[Download\]\(https:\/\/github\.com\/acme\/web\/actions\/runs\/42\/artifacts\/101\) \|/)
 })
 
 test('links to GitHub without a viewer, and retries failed uploads up to three times', async () => {
@@ -198,6 +198,7 @@ test('links to GitHub without a viewer, and retries failed uploads up to three t
   assert.equal(calls, 2)
   assert.match(logs[0], /uploading a-retry0 failed: 503/)
   assert.equal(readFileSync(path.join(cfg.outbox, 'a-retry0.link'), 'utf8'), 'https://github.com/acme/web/actions/runs/42/artifacts/7')
+  assert.match(summary(cfg.title, outbox.uploaded), /\| \[Download\]\(https:\/\/github\.com\/acme\/web\/actions\/runs\/42\/artifacts\/7\) \|/)
   assert.match(logs[1], /https:\/\/github\.com\/acme\/web\/actions\/runs\/42\/artifacts\/7$/)
 })
 

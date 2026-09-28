@@ -128,7 +128,7 @@ export default class StreamReporter {
         this.pending.delete(name)
         deadline = Date.now() + this.idle
         const link = readFileSync(file, 'utf8').trim()
-        if (link) result.attachments.push({name: 'artifact', contentType: 'text/plain', body: Buffer.from(link)})
+        if (link) result.attachments.push({name: 'Playwright Viewer', contentType: 'text/plain', body: Buffer.from(link)})
       }
       if (this.pending.size) await sleep(200)
     }

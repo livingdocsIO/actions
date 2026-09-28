@@ -79,12 +79,13 @@ export function config(env = process.env) {
   }
 }
 
-// The link logged and put in the summary for an uploaded attempt: the viewer,
-// which opens the trace for signed-in users, or else GitHub's artifact page.
-export function artifactLink(cfg, id) {
-  return cfg.viewerUrl
-    ? `${cfg.viewerUrl}${cfg.runPath}/artifacts/${id}`
-    : `${cfg.runUrl}/artifacts/${id}`
+// GitHub's artifact page downloads the zip; the viewer opens its trace for
+// signed-in users.
+export function artifactLinks(cfg, id) {
+  return {
+    download: `${cfg.runUrl}/artifacts/${id}`,
+    view: cfg.viewerUrl ? `${cfg.viewerUrl}${cfg.runPath}/artifacts/${id}` : ''
+  }
 }
 
 export function playwrightVersion(cwd, env) {
@@ -210,8 +211,9 @@ export class Outbox {
       const {id, size} = await this.upload({file: zip, name, retentionDays: this.cfg.retentionDays})
       this.done.add(name)
       const attempt = describe(report, name)
-      const link = artifactLink(this.cfg, id)
-      this.uploaded.push({...attempt, name, id, size, link})
+      const links = artifactLinks(this.cfg, id)
+      const link = links.view || links.download
+      this.uploaded.push({...attempt, name, id, size, ...links})
       this.answer(name, link)
       this.log(
         `\u001b[31m✘ ${attempt.label}\u001b[39m${attempt.error ? `\n  ${attempt.error}` : ''}\n  ${link}`
@@ -278,7 +280,12 @@ export function summary(title, uploaded) {
     )
     .map(
       (u) =>
-        `| ${cell(u.title)} | ${cell(u.project)} | ${u.retry} | ${u.status} | ${cell(u.error)} | [Open](${u.link}) |`
+        `| ${cell(u.title)} | ${cell(u.project)} | ${u.retry} | ${u.status} | ${cell(u.error)} | ${[
+          u.view && `[View Traces](${u.view})`,
+          `[Download](${u.download})`
+        ]
+          .filter(Boolean)
+          .join(' · ')} |`
     )
   return `### ${title}\n\n| Test | Project | Retry | Status | Error | Trace |\n| --- | --- | --- | --- | --- | --- |\n${rows.join('\n')}\n`
 }
