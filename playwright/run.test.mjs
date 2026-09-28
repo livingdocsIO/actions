@@ -202,3 +202,7 @@ test('describes an attempt from its result.json', () => {
   assert.equal(attempt.error, 'Error: boom')
   assert.equal(attempt.location, 'a.spec.js:3')
 })
+
+test('the action metadata holds no expressions, which the runner would evaluate when loading it', () => {
+  assert.doesNotMatch(readFileSync(new URL('./action.yml', import.meta.url), 'utf8'), /\$\{\{/)
+})

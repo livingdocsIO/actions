@@ -21,7 +21,7 @@ description: >
 
     - uses: livingdocsIO/actions/playwright@<sha>
       with:
-        run: npx playwright test --shard=${{ matrix.shard }}/3
+        run: npx playwright test --shard=1/3
 
   In a container, `image`, `name`, `network`, `volumes`, `env`, `options` and
   `command` work as in the container action, run to completion. The image
@@ -29,10 +29,10 @@ description: >
 
     - uses: livingdocsIO/actions/playwright@<sha>
       with:
-        image: my-app-playwright:${{ github.sha }}
+        image: my-app-playwright:latest
         env: |
           WORKERS=2
-        command: npm run test:ci -- --shard=${{ matrix.shard }}/3
+        command: npm run test:ci -- --shard=1/3
 
   The tests never see the runner's credentials: the command runs without
   ACTIONS_RUNTIME_TOKEN, the id-token request variables and the action's
