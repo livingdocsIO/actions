@@ -16,7 +16,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        action: [container, semantic-release, semantic-release-check]
+        action: [container, playwright, semantic-release, semantic-release-check]
     steps:
       - uses: livingdocsIO/actions/checkout@86efd8a9b04836f484d034ada991a77f8fb793a1
       - uses: ./setup-node
@@ -246,6 +246,43 @@ jobs:
           done
           test "$(ping --cert /certs/redis.client.cert --key /certs/redis.client.key)" = PONG || fail "no PONG with the client certificate"
           test "$(ping)" != PONG || fail "redis answered without a client certificate"
+
+  playwright:
+    name: playwright
+    if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name != github.repository
+    runs-on: self-hosted
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - id: tests
+        continue-on-error: true
+        uses: ./playwright
+        with:
+          prefix: e2e
+          image: mcr.microsoft.com/playwright:v1.63.0-noble
+          volumes: ./playwright/e2e:/work
+          options: --workdir /work
+          env: |
+            CI=1
+          command: bash -c "npm i --no-save --no-audit --no-fund @playwright/test@1.63.0 && npx playwright test"
+      - name: The failing test failed the step, and both of its attempts were uploaded
+        env:
+          GH_TOKEN: ${{ github.token }}
+          OUTCOME: ${{ steps.tests.outcome }}
+        run: |
+          fail() { echo "::error::$*"; exit 1; }
+          test "$OUTCOME" = failure || fail "the step did not fail with the tests, it was $OUTCOME"
+          names=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts?per_page=100" --jq '.artifacts[].name')
+          for retry in 0 1; do
+            echo "$names" | grep -Eq "^e2e-(attempt[0-9]+-)?chromium-checkout-pays-with-a-saved-card-[0-9a-f]{8}-retry$retry$" \
+              || fail "no artifact for retry $retry in: $names"
+          done
+          if echo "$names" | grep -q shows-the-cart; then fail "the passing test was uploaded"; fi
 
   checkout:
     name: Checkout and package.json

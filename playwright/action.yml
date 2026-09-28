@@ -1,0 +1,98 @@
+name: Playwright
+description: >
+  Runs Playwright tests, on the runner or in a container, and uploads every
+  failed attempt as its own zipped artifact while the tests still run: the
+  trace, video, screenshots and a result.json with the full error, in the shape
+  of Playwright's JSON reporter. Each upload is logged with a link, and the job
+  summary lists them per test. The step fails with the tests' exit code.
+
+  A reporter that ships with the action writes each failed attempt into an
+  outbox the action watches. Add it to playwright.config, where it stays
+  inactive outside this action:
+
+    reporter: [
+      ['list'],
+      ...(process.env.PLAYWRIGHT_STREAM_REPORTER ? [[process.env.PLAYWRIGHT_STREAM_REPORTER]] : [])
+    ]
+
+  On the runner, `run` is a command for bash. `browsers` are installed into the
+  runner's tool cache once per Playwright version and runner, and found there
+  through PLAYWRIGHT_BROWSERS_PATH:
+
+    - uses: livingdocsIO/actions/playwright@<sha>
+      with:
+        run: npx playwright test --shard=${{ matrix.shard }}/3
+
+  In a container, `image`, `name`, `network`, `volumes`, `env`, `options` and
+  `command` work as in the container action, run to completion. The image
+  brings the browsers; the action mounts the outbox and the reporter itself:
+
+    - uses: livingdocsIO/actions/playwright@<sha>
+      with:
+        image: my-app-playwright:${{ github.sha }}
+        env: |
+          WORKERS=2
+        command: npm run test:ci -- --shard=${{ matrix.shard }}/3
+
+  The tests never see the runner's credentials: the command runs without
+  ACTIONS_RUNTIME_TOKEN, the id-token request variables and the action's
+  inputs, and a container only receives the variables in `env`. Uploads use
+  the runtime token from the action itself, so no permissions are needed.
+
+  Artifact names are unique per workflow run, across all its jobs, and every
+  attempt is named after its project, test, test id and retry. A matrix that
+  runs the same tests twice, e.g. per Node version, needs a `prefix` each; a
+  re-run of the workflow adds `attempt<N>` by itself.
+
+inputs:
+  run:
+    description: Command to run on the runner with bash; set this or `image`
+    default: ''
+  working-directory:
+    description: Directory of `run`, relative to the workspace
+    default: .
+  shell:
+    description: Shell for `run`; bash runs it with -eo pipefail
+    default: bash
+  browsers:
+    description: Browsers to install into the tool cache for `run`, empty for none
+    default: chromium
+  image:
+    description: Image to run the tests in; set this or `run`
+    default: ''
+  name:
+    description: Network alias of the container on the job network
+    default: playwright
+  network:
+    description: Docker network to join, the job's own network if empty
+    default: ''
+  volumes:
+    description: Mounts as host:container[:options], one per line
+    default: ''
+  env:
+    description: Environment variables for the container as KEY=VALUE, one per line
+    default: ''
+  options:
+    description: Further `docker run` options, split like a shell would
+    default: ''
+  command:
+    description: Command and arguments passed to the image, split like a shell would
+    default: ''
+  prefix:
+    description: Put in front of every artifact name
+    default: ''
+  viewer-url:
+    description: >
+      Base URL of an Artifact Viewer instance; logged links then open the trace
+      there instead of GitHub's artifact page
+    default: ''
+  title:
+    description: Heading of the table in the job summary
+    default: Playwright failures
+  retention-days:
+    description: Days to keep the artifacts, 0 for the repository's default
+    default: '0'
+
+runs:
+  using: node24
+  main: main.mjs
