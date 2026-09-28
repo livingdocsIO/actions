@@ -265,9 +265,9 @@ jobs:
           path: ./again
           ref-preference: |
             ${{ fromJSON(steps.node.outputs.package-json).release.branches[0].name }}
-
             ${{ github.ref_name }}
             ${{ fromJSON(steps.node.outputs.package-json).release.branches[0].name }}
+
       - name: The first existing branch was checked out, and package.json exported
         env:
           PICKED: ${{ steps.again.outputs.ref }}

@@ -59,8 +59,8 @@ inputs:
       short-lived branches. `off` disables it.
     default: read-write
   provenance:
-    description: SLSA provenance attestation
-    default: 'true'
+    description: SLSA provenance attestation; follows `push` unless set to `true` or `false`
+    default: ''
 
 outputs:
   digest:
@@ -170,7 +170,7 @@ runs:
           [ "$LOAD" = true ] && out="${out:+$out$'\n'}type=docker"
         fi
 
-        case "$PROVENANCE" in
+        case "${PROVENANCE:-$PUSH}" in
           true) provenance=mode=min ;;
           false) provenance=false ;;
           *) echo "::error::build: provenance must be true or false, not '$PROVENANCE'"; exit 1 ;;
