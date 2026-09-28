@@ -8,11 +8,12 @@ description: >
 
   A reporter that ships with the action writes each failed attempt into an
   outbox the action watches. Add it to playwright.config, where it stays
-  inactive outside this action:
+  inactive outside this action. Listed first, it waits for the uploads when
+  the tests end, so that the list reporter prints each link below the trace:
 
     reporter: [
-      ['list'],
-      ...(process.env.PLAYWRIGHT_STREAM_REPORTER ? [[process.env.PLAYWRIGHT_STREAM_REPORTER]] : [])
+      ...(process.env.PLAYWRIGHT_STREAM_REPORTER ? [[process.env.PLAYWRIGHT_STREAM_REPORTER]] : []),
+      ['list']
     ]
 
   On the runner, `run` is a command for bash. `browsers` are installed into the

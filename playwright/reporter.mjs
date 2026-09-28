@@ -4,8 +4,13 @@
 // PLAYWRIGHT_STREAM_DIR next to a result.json in the shape of Playwright's
 // JSON reporter, then drops a `<name>.ready` marker for the action to zip and
 // upload. It never uploads anything itself and needs no credentials.
-import {copyFileSync, mkdirSync, renameSync, writeFileSync} from 'node:fs'
+//
+// Listed before Playwright's own reporters, its onEnd waits for the action to
+// answer each attempt with a `<name>.link` and adds the link as an attachment,
+// which the list and line reporters then print below the attempt's trace.
+import {copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync} from 'node:fs'
 import path from 'node:path'
+import {setTimeout as sleep} from 'node:timers/promises'
 
 const failed = new Set(['failed', 'timedOut', 'interrupted'])
 
@@ -96,6 +101,8 @@ export default class StreamReporter {
   constructor (options = {}) {
     this.dir = options.dir ?? process.env.PLAYWRIGHT_STREAM_DIR
     this.prefix = options.prefix ?? process.env.PLAYWRIGHT_STREAM_PREFIX ?? ''
+    this.idle = options.idle ?? 60000
+    this.pending = new Map()
   }
 
   printsToStdio () {
@@ -105,9 +112,25 @@ export default class StreamReporter {
   onTestEnd (test, result) {
     if (!this.dir || !failed.has(result.status)) return
     try {
-      this.write(test, result)
+      this.pending.set(this.write(test, result), result)
     } catch (err) {
       console.error(`playwright stream reporter: ${err.message}`)
+    }
+  }
+
+  // Gives up once no answer arrived for `idle` ms, e.g. outside the action.
+  async onEnd () {
+    let deadline = Date.now() + this.idle
+    while (this.pending.size && Date.now() < deadline) {
+      for (const [name, result] of this.pending) {
+        const file = path.join(this.dir, `${name}.link`)
+        if (!existsSync(file)) continue
+        this.pending.delete(name)
+        deadline = Date.now() + this.idle
+        const link = readFileSync(file, 'utf8').trim()
+        if (link) result.attachments.push({name: 'artifact', contentType: 'text/plain', body: Buffer.from(link)})
+      }
+      if (this.pending.size) await sleep(200)
     }
   }
 
@@ -135,5 +158,6 @@ export default class StreamReporter {
     writeFileSync(path.join(dir, 'result.json'), JSON.stringify(resultJson(test, result, attachments), null, 2))
     writeFileSync(path.join(this.dir, `.${name}.ready`), '')
     renameSync(path.join(this.dir, `.${name}.ready`), path.join(this.dir, `${name}.ready`))
+    return name
   }
 }

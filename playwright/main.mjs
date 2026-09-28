@@ -54,7 +54,7 @@ outbox.writeSummary()
 if (code !== 0) {
   if (!outbox.seen.size) {
     console.log('::notice::playwright: no failed attempt reached the outbox. Add the reporter to playwright.config: ' +
-      'reporter: [["list"], ...(process.env.PLAYWRIGHT_STREAM_REPORTER ? [[process.env.PLAYWRIGHT_STREAM_REPORTER]] : [])]')
+      'reporter: [...(process.env.PLAYWRIGHT_STREAM_REPORTER ? [[process.env.PLAYWRIGHT_STREAM_REPORTER]] : []), ["list"]]')
   }
   console.log(`::error::playwright: the tests exited with ${code}`)
 }

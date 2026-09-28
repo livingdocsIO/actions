@@ -5,6 +5,7 @@ import {
   mkdirSync,
   readFileSync,
   readdirSync,
+  renameSync,
   rmSync,
   writeFileSync
 } from 'node:fs'
@@ -211,12 +212,14 @@ export class Outbox {
       const attempt = describe(report, name)
       const link = artifactLink(this.cfg, id)
       this.uploaded.push({...attempt, name, id, size, link})
+      this.answer(name, link)
       this.log(
-        `playwright: ✘ ${attempt.label}${attempt.error ? `\n  ${attempt.error}` : ''}\n  ${link}`
+        `\u001b[31m✘ ${attempt.label}\u001b[39m${attempt.error ? `\n  ${attempt.error}` : ''}\n  ${link}`
       )
     } catch (err) {
       if (err.conflict) {
         this.done.add(name)
+        this.answer(name, '')
         this.log(
           `::warning::playwright: an artifact named ${name} already exists, the attempt was not uploaded`
         )
@@ -224,12 +227,21 @@ export class Outbox {
       }
       const count = (this.failures.get(name) ?? 0) + 1
       this.failures.set(name, count)
+      if (count >= 3) this.answer(name, '')
       this.log(
         `::warning::playwright: uploading ${name} failed${count >= 3 ? ', giving up' : ''}: ${err.message}`
       )
     } finally {
       rmSync(zip, {force: true})
     }
+  }
+
+  // The reporter waits for this file in onEnd and shows the link in
+  // Playwright's own failure output; an empty one means there is none.
+  answer(name, link) {
+    const file = path.join(this.cfg.outbox, `${name}.link`)
+    writeFileSync(`${file}.tmp`, link, {mode: 0o644})
+    renameSync(`${file}.tmp`, file)
   }
 
   writeSummary() {

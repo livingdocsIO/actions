@@ -144,13 +144,8 @@ test('uploads each ready attempt once as a zip, logs its link and summarizes', a
   const tmp = mkdtempSync(path.join(os.tmpdir(), 'attempt-'))
   const trace = path.join(tmp, 'trace.zip')
   writeFileSync(trace, 'PK trace')
-  new StreamReporter({dir: cfg.outbox}).onTestEnd({
-    id: 'deadbeefcafe',
-    title: 'pays with a saved card',
-    titlePath: () => ['', 'chromium', 'checkout.spec.js', 'checkout', 'pays with a saved card'],
-    location: {file: 'checkout.spec.js', line: 7, column: 1},
-    parent: {project: () => ({name: 'chromium'})}
-  }, {
+  const reporter = new StreamReporter({dir: cfg.outbox})
+  const result = {
     retry: 0,
     status: 'timedOut',
     duration: 30000,
@@ -158,7 +153,14 @@ test('uploads each ready attempt once as a zip, logs its link and summarizes', a
     stdout: [],
     stderr: [],
     attachments: [{name: 'trace', contentType: 'application/zip', path: trace}]
-  })
+  }
+  reporter.onTestEnd({
+    id: 'deadbeefcafe',
+    title: 'pays with a saved card',
+    titlePath: () => ['', 'chromium', 'checkout.spec.js', 'checkout', 'pays with a saved card'],
+    location: {file: 'checkout.spec.js', line: 7, column: 1},
+    parent: {project: () => ({name: 'chromium'})}
+  }, result)
 
   await outbox.sweep()
   await outbox.sweep()
@@ -166,9 +168,14 @@ test('uploads each ready attempt once as a zip, logs its link and summarizes', a
   assert.equal(uploads[0].name, 'chromium-checkout-pays-with-a-saved-card-deadbeef-retry0')
   assert.deepEqual(Object.keys(uploads[0].entries).sort(), ['result.json', 'trace.zip'])
   assert.equal(logs.length, 1)
-  assert.match(logs[0], /✘ \[chromium\] checkout\.spec\.js › checkout › pays with a saved card\n/)
+  assert.match(logs[0], /^\u001b\[31m✘ \[chromium\] checkout\.spec\.js › checkout › pays with a saved card\u001b\[39m\n/)
   assert.match(logs[0], /Test timeout of 30000ms exceeded\./)
   assert.match(logs[0], /https:\/\/traces\.example\.com\/acme\/web\/actions\/runs\/42\/artifacts\/101$/)
+
+  await reporter.onEnd()
+  assert.deepEqual(result.attachments.slice(1).map((a) => [a.name, a.contentType, a.body.toString()]), [
+    ['artifact', 'text/plain', 'https://traces.example.com/acme/web/actions/runs/42/artifacts/101']
+  ])
 
   const table = summary(cfg.title, outbox.uploaded)
   assert.match(table, /\| checkout\.spec\.js › checkout › pays with a saved card \| chromium \| 0 \| timedOut \| Test timeout of 30000ms exceeded\. \| \[Open\]\(https:\/\/traces\.example\.com\/acme\/web\/actions\/runs\/42\/artifacts\/101\) \|/)
@@ -190,6 +197,7 @@ test('links to GitHub without a viewer, and retries failed uploads up to three t
   await outbox.sweep()
   assert.equal(calls, 2)
   assert.match(logs[0], /uploading a-retry0 failed: 503/)
+  assert.equal(readFileSync(path.join(cfg.outbox, 'a-retry0.link'), 'utf8'), 'https://github.com/acme/web/actions/runs/42/artifacts/7')
   assert.match(logs[1], /https:\/\/github\.com\/acme\/web\/actions\/runs\/42\/artifacts\/7$/)
 })
 
