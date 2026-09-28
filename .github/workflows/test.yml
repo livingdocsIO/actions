@@ -16,7 +16,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        action: [container, playwright, semantic-release, semantic-release-check]
+        action:
+          [container, playwright, semantic-release, semantic-release-check]
     steps:
       - uses: livingdocsIO/actions/checkout@86efd8a9b04836f484d034ada991a77f8fb793a1
       - uses: ./setup-node
@@ -177,28 +178,22 @@ jobs:
           check title "$REPO_NAME"
           check version "$GITHUB_RUN_ID"
 
-      # Distinct build-args so neither of these is a straight cache hit of the
-      # build above: what a fully cached result carries is a separate question
-      # from whether the action asks for provenance at all.
       - uses: ./build
         with:
           context: .fixture-build
           tags: actions-build-test-oci:${{ github.run_id }}
+          provenance: "true"
           build-args: GREETING=with provenance
           outputs: type=oci,dest=/tmp/with-provenance.tar
+
       - uses: ./build
         with:
           context: .fixture-build
           tags: actions-build-test-oci:${{ github.run_id }}
           build-args: GREETING=without provenance
-          provenance: "false"
           outputs: type=oci,dest=/tmp/without-provenance.tar
-      # An attestation is a manifest the index binds to the image it describes
-      # with a vnd.docker.reference.type=attestation-manifest annotation, and
-      # gives no platform of its own — `unknown`, the entry platform matching
-      # skips. Searching the blobs for that annotation beats walking the index,
-      # which is shaped differently depending on whether it is there at all.
-      - name: Provenance is attached by default and off when asked
+
+      - name: Provenance is off by default and off when asked
         run: |
           attested () {
             dir=$(mktemp -d)
