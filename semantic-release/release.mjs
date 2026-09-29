@@ -121,14 +121,21 @@ export function releasePlan(release, preset) {
   return {preset, warnings: []}
 }
 
-// On main and release-* the runner mints the livingdocs-release App token for a
-// job that has contents: write. A tag pushed with it triggers the tag workflows,
-// which one pushed with the job token would not.
-export function githubToken({token, jobToken, stateDir}) {
+// On main and release-* the runner mints the livingdocs-ci-runner App token for
+// a job that has contents: write, at tokens/github/<repository name>; app-token
+// is where runners before gha-authorize.sh parked it. A tag pushed with it
+// triggers the tag workflows, which one pushed with the job token would not.
+export function githubToken({token, jobToken, stateDir, repository}) {
   if (token) return token
-  let appToken = ''
-  try {
-    appToken = readFileSync(join(stateDir, 'app-token'), 'utf8').trim()
-  } catch {}
-  return appToken || jobToken
+  const files = [
+    join(stateDir, 'tokens/github', repository.split('/')[1].toLowerCase()),
+    join(stateDir, 'app-token')
+  ]
+  for (const file of files) {
+    try {
+      const parked = readFileSync(file, 'utf8').trim()
+      if (parked) return parked
+    } catch {}
+  }
+  return jobToken
 }

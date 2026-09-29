@@ -78,10 +78,14 @@ test('localBins finds npm and node in node_modules/.bin up to the root', () => {
   assert.deepEqual(localBins(cwd), [join(cwd, 'node_modules/.bin/node'), join(root, 'node_modules/.bin/npm')])
 })
 
-test('githubToken prefers the input, then the App token, then the job token', () => {
+test('githubToken prefers the input, then the runner token for the repository, then app-token, then the job token', () => {
   const stateDir = mkdtempSync(join(tmpdir(), 'semantic-release-test.'))
-  assert.equal(githubToken({token: '', jobToken: 'job', stateDir}), 'job')
+  const args = {token: '', jobToken: 'job', stateDir, repository: 'livingdocsIO/Livingdocs-Server'}
+  assert.equal(githubToken(args), 'job')
   writeFileSync(join(stateDir, 'app-token'), 'app\n')
-  assert.equal(githubToken({token: '', jobToken: 'job', stateDir}), 'app')
-  assert.equal(githubToken({token: 'mine', jobToken: 'job', stateDir}), 'mine')
+  assert.equal(githubToken(args), 'app')
+  mkdirSync(join(stateDir, 'tokens/github'), {recursive: true})
+  writeFileSync(join(stateDir, 'tokens/github/livingdocs-server'), 'runner\n')
+  assert.equal(githubToken(args), 'runner')
+  assert.equal(githubToken({...args, token: 'mine'}), 'mine')
 })

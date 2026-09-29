@@ -13,7 +13,7 @@ description: >
 
   Another repository of the same owner, with no `token` of its own, comes from
   the clone our runners make before the first step (github-actions-self-hosted
-  runner/downstream-seed.sh): full history, every branch, no credentials. It is
+  runner/gha-authorize.sh): full history, every branch, no credentials. It is
   moved to `path` and the branch checked out; fetch-depth, fetch-tags,
   submodules and lfs do not apply. The runner clones it only when the
   `repository:` is written literally, the default branch names it too, and the
@@ -38,6 +38,21 @@ inputs:
   ref-preference:
     description: Branches to try in order when `ref` is empty, one per line
     default: ''
+  permissions:
+    description: >
+      Permissions the job needs on this repository when it is another one of
+      the same owner, one per line, e.g. `contents: write`. The runner mints a
+      token for exactly this repository before the first step (same rules as
+      livingdocsIO/actions/token) and this action persists it in the clone, so
+      `git push` works. Empty: a read-only clone with no credentials.
+    default: ''
+  required:
+    description: >
+      With permissions set: false keeps the read-only clone when the runner
+      minted no token, with `granted` false, instead of failing; guard the
+      push with `if: steps.<id>.outputs.granted == 'true'`. That is every
+      pull request.
+    default: 'true'
   clean:
     description: Run git clean and git reset before fetching; a seeded workspace needs neither
     default: 'false'
@@ -67,6 +82,9 @@ outputs:
   ref:
     description: The ref checked out, as picked from ref-preference or given
     value: ${{ steps.resolve.outputs.ref }}
+  granted:
+    description: true when the runner minted the token `permissions` asked for
+    value: ${{ steps.resolve.outputs.granted }}
 
 runs:
   using: composite
@@ -80,6 +98,8 @@ runs:
         TOKEN: ${{ inputs.token }}
         OWN_TOKEN: ${{ inputs.token == github.token }}
         DEST: ${{ inputs.path }}
+        PERMISSIONS: ${{ inputs.permissions }}
+        REQUIRED: ${{ inputs.required }}
       run: '"$GITHUB_ACTION_PATH/resolve.sh"'
 
     - if: steps.resolve.outputs.seeded != 'true'

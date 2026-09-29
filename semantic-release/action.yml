@@ -41,7 +41,7 @@ inputs:
   token:
     description: >
       GitHub token for tags, releases and comments; empty takes the runner's
-      release App token where it minted one, else job-token
+      App token where it minted one, else job-token
     default: ''
   job-token:
     description: The job's token, the fallback for `token`

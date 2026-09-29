@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Picks the ref for livingdocsIO/actions/checkout from `ref` or
 # `ref-preference`, and puts the runner's clone of another repository in place
-# of a fetch. Prints `ref` and `seeded` to $GITHUB_OUTPUT.
+# of a fetch. Prints `ref`, `seeded` and `granted` to $GITHUB_OUTPUT.
 set -euo pipefail
 lc() { printf '%s' "$1" | tr '[:upper:]' '[:lower:]'; }
 
@@ -9,6 +9,9 @@ repo=$(lc "$REPOSITORY")
 own=$(lc "$GITHUB_REPOSITORY")
 seed="${GHA_JOB_STATE_DIR:-$HOME/.gha}/repos/${repo#*/}"
 seeded=false
+granted=false
+PERMISSIONS="${PERMISSIONS:-}"
+REQUIRED="${REQUIRED:-true}"
 
 ref="$REF"
 candidates=$(printf '%s\n' "$REF_PREFERENCE" | sed 's/^[[:space:]]*//; s/[[:space:]]*$//; /^$/d' | awk '!seen[$0]++')
@@ -57,6 +60,23 @@ if $seeded; then
   rm -rf "$dest"
   mkdir -p "$(dirname "$dest")"
   mv "$seed" "$dest"
+  # A checkout that pushes: the token the runner parked for this repository,
+  # persisted the way actions/checkout persists credentials — the extraheader
+  # in this clone's config, nowhere else in the job. Without one the clone is
+  # still here, read-only; whether that fails the step is the workflow's call.
+  if [ -n "$PERMISSIONS" ]; then
+    token_file="${GHA_JOB_STATE_DIR:-$HOME/.gha}/tokens/github/${repo#*/}"
+    if [ -s "$token_file" ]; then
+      git -C "$dest" config "http.$GITHUB_SERVER_URL/.extraheader" \
+        "Authorization: Basic $(printf 'x-access-token:%s' "$(cat "$token_file")" | base64 | tr -d '\n')"
+      granted=true
+    elif [ "$REQUIRED" = false ]; then
+      echo "::notice::checkout: the runner minted no token for $REPOSITORY ($PERMISSIONS); its \"Set up runner\" log says why. The clone is read-only, granted=false"
+    else
+      echo "::error::checkout: the runner minted no token for $REPOSITORY ($PERMISSIONS); its \"Set up runner\" log says why"
+      exit 1
+    fi
+  fi
   if [ -z "$ref" ]; then
     ref=$(git -C "$dest" symbolic-ref --quiet --short refs/remotes/origin/HEAD || echo origin/main)
     ref=${ref#origin/}
@@ -69,4 +89,4 @@ if $seeded; then
   echo "Checked out $REPOSITORY at $ref ($(git -C "$dest" rev-parse --short HEAD)) from the runner's clone"
 fi
 
-printf 'ref=%s\nseeded=%s\n' "$ref" "$seeded" >> "$GITHUB_OUTPUT"
+printf 'ref=%s\nseeded=%s\ngranted=%s\n' "$ref" "$seeded" "$granted" >> "$GITHUB_OUTPUT"

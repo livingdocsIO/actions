@@ -128,7 +128,8 @@ appendFileSync(
 env.GH_TOKEN = githubToken({
   token: input('token'),
   jobToken: input('job-token'),
-  stateDir: process.env.GHA_JOB_STATE_DIR || join(homedir(), '.gha')
+  stateDir: process.env.GHA_JOB_STATE_DIR || join(homedir(), '.gha'),
+  repository: process.env.GITHUB_REPOSITORY
 })
 // semantic-release puts these into the URL of each push only, never into the
 // git config, so the checkout keeps no credentials.

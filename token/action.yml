@@ -1,0 +1,60 @@
+name: Token
+description: >
+  A GitHub token the self-hosted runner minted for this job before its first
+  step, for the repositories and permissions written here — literally, the
+  runner reads them from the job's steps, an expression is no declaration.
+  Granted only to push, workflow_dispatch and schedule jobs on main or
+  release-*, or a pushed tag whose commit is on one of those, when every actor
+  of the job holds the level asked for on every repository named, the workflow
+  has owners in .github/CODEOWNERS, and this step was reviewed in
+  (github-actions-self-hosted, runner/gha-authorize.sh). The token is scoped to
+  exactly these repositories and permissions and revoked when the job ends.
+  No token means the "Set up runner" log says why, with the fix.
+
+inputs:
+  repositories:
+    description: Repositories as owner/name, one per line, of this repository's owner
+    required: true
+  permissions:
+    description: "Permissions, one per line, e.g. `contents: write` or `pull-requests: read`"
+    required: true
+  required:
+    description: >
+      false makes a token the runner did not mint a notice instead of a
+      failure, with `granted` false; guard the steps that need it with
+      `if: steps.<id>.outputs.granted == 'true'`. That is every pull request.
+    default: 'true'
+
+outputs:
+  token:
+    description: The token, empty when not granted
+    value: ${{ steps.read.outputs.token }}
+  granted:
+    description: true when the runner minted the token
+    value: ${{ steps.read.outputs.granted }}
+
+runs:
+  using: composite
+  steps:
+    - id: read
+      shell: bash
+      env:
+        REPOSITORIES: ${{ inputs.repositories }}
+        PERMISSIONS: ${{ inputs.permissions }}
+        REQUIRED: ${{ inputs.required }}
+      run: |
+        set -euo pipefail
+        # The file is named as the runner names it: the repository names,
+        # lowercase, sorted, joined with +.
+        name=$(printf '%s' "$REPOSITORIES" | tr ', ' '\n\n' | sed '/^$/d' | tr '[:upper:]' '[:lower:]' | sort -u | sed 's#.*/##' | paste -sd+ -)
+        file="${GHA_JOB_STATE_DIR:-$HOME/.gha}/tokens/github/$name"
+        if [ ! -s "$file" ]; then
+          if [ "$REQUIRED" = false ]; then
+            echo "::notice::token: the runner minted no token for $name ($PERMISSIONS); its \"Set up runner\" log says why. granted=false"
+            printf 'token=\ngranted=false\n' >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          echo "::error::token: the runner minted no token for $name ($PERMISSIONS); its \"Set up runner\" log says why"
+          exit 1
+        fi
+        printf 'token=%s\ngranted=true\n' "$(cat "$file")" >> "$GITHUB_OUTPUT"
