@@ -72,17 +72,28 @@ if $seeded; then
     token_name="${repo#*/}-$(printf '%s' "$perms" | openssl dgst -sha256 | sed 's/.* //' | cut -c1-8)"
     token_dir="${GHA_JOB_STATE_DIR:-$HOME/.gha}/tokens/github"
     token_file="$token_dir/$token_name"
-    if [ -e "$token_dir/.consumed-$token_name" ]; then
+    token=''
+    # On the self-hosted runners the token is root's and gha-token hands it
+    # out once, through its sudo rule; an older host parked it as a file.
+    if command -v gha-token >/dev/null 2>&1; then
+      if ! token=$(sudo gha-token get "$token_name" 2>"$RUNNER_TEMP/.gha-token.err"); then
+        err=$(cat "$RUNNER_TEMP/.gha-token.err"); rm -f "$RUNNER_TEMP/.gha-token.err"
+        case "$err" in *"already read"*) echo "$err"; exit 1 ;; esac
+        token=''
+      fi
+      rm -f "$RUNNER_TEMP/.gha-token.err"
+    elif [ -e "$token_dir/.consumed-$token_name" ]; then
       echo "::error::checkout: the token for $REPOSITORY ($PERMISSIONS) was already read by an earlier step of this job; a token is read once, by the step that declared it"
       exit 1
-    fi
-    if [ -s "$token_file" ]; then
+    elif [ -s "$token_file" ]; then
       mv "$token_file" "$token_dir/.consumed-$token_name"
-      token_file="$token_dir/.consumed-$token_name"
+      token=$(cat "$token_dir/.consumed-$token_name")
+    fi
+    if [ -n "$token" ]; then
       # A placeholder through git, the value through a file rewrite: the token
       # never sits in argv, where the host's ps would show it.
       git -C "$dest" config "http.$GITHUB_SERVER_URL/.extraheader" "Authorization: Basic GHA_TOKEN_PLACEHOLDER"
-      basic=$(printf 'x-access-token:%s' "$(cat "$token_file")" | base64 | tr -d '\n')
+      basic=$(printf 'x-access-token:%s' "$token" | base64 | tr -d '\n')
       config=$(cat "$dest/.git/config")
       printf '%s\n' "${config//GHA_TOKEN_PLACEHOLDER/$basic}" > "$dest/.git/config"
       granted=true
