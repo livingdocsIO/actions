@@ -35,7 +35,7 @@ description: >
   and the job gets npm_package_json, npm_package_name and npm_package_version,
   the variables `npm run` sets.
 
-  Linux only. Requires curl, jq and sha256sum.
+  Linux only. Requires tar.
 
 inputs:
   node-version:
@@ -55,32 +55,11 @@ inputs:
 outputs:
   node-version:
     description: The installed Node.js version, e.g. v24.21.0
-    value: ${{ steps.install.outputs.node-version }}
   pointer-compression:
     description: true when the installed build uses V8 pointer compression
-    value: ${{ steps.install.outputs.pointer-compression }}
   package-json:
     description: The workspace's package.json as compact JSON, '{}' without one
-    value: ${{ steps.package.outputs.package-json }}
 
 runs:
-  using: composite
-  steps:
-    - id: install
-      shell: bash
-      env:
-        NODE_VERSION: ${{ inputs.node-version }}
-        NODE_VERSION_FILE: ${{ inputs.node-version-file }}
-      run: '"$GITHUB_ACTION_PATH/install.sh"'
-    - id: package
-      shell: bash
-      run: |
-        file="$GITHUB_WORKSPACE/package.json"
-        json=$(jq -c . "$file" 2>/dev/null) || json='{}'
-        printf 'package-json<<PACKAGE_JSON_EOF\n%s\nPACKAGE_JSON_EOF\n' "$json" >> "$GITHUB_OUTPUT"
-        if [ "$json" != '{}' ]; then
-          {
-            echo "npm_package_json=$file"
-            jq -r '"npm_package_name=\(.name // "")", "npm_package_version=\(.version // "")"' <<<"$json"
-          } >> "$GITHUB_ENV"
-        fi
+  using: node26
+  main: main.mjs

@@ -1,0 +1,84 @@
+import assert from 'node:assert/strict'
+import {mkdirSync, mkdtempSync, writeFileSync} from 'node:fs'
+import {tmpdir} from 'node:os'
+import {join} from 'node:path'
+import {test} from 'node:test'
+import {install, ltsMajor, parseSpec, PC_VARIANT, resolve, selectBuild, versionFromFile} from './install.mjs'
+
+const official = [
+  {version: 'v26.1.0', date: '2026-09-01', lts: false, files: ['linux-x64', 'linux-arm64']},
+  {version: 'v24.21.0', date: '2026-09-10', lts: 'Krypton', files: ['linux-x64', 'linux-arm64']},
+  {version: 'v24.20.0', date: '2026-08-01', lts: 'Krypton', files: ['linux-x64', 'linux-arm64']},
+  {version: 'v22.30.0', date: '2026-09-10', lts: 'Jod', files: ['linux-x64', 'linux-arm64']},
+  {version: 'v20.19.0', date: '2026-03-01', lts: 'Iron', files: ['linux-x64']}
+]
+const pc = [
+  {version: 'v24.21.0', date: '2026-09-11', lts: 'Krypton', files: [`linux-${PC_VARIANT}`]},
+  {version: 'v22.1.0', date: '2024-05-01', lts: false, files: [`linux-${PC_VARIANT}`]}
+]
+
+function cache() {
+  const dir = mkdtempSync(join(tmpdir(), 'setup-node-test.'))
+  writeFileSync(join(dir, 'index-x64.json'), JSON.stringify(official))
+  writeFileSync(join(dir, 'index-arm64.json'), JSON.stringify(official))
+  writeFileSync(join(dir, `index-${PC_VARIANT}.json`), JSON.stringify(pc))
+  return dir
+}
+
+test('versionFromFile reads .nvmrc, .tool-versions and package.json', () => {
+  assert.equal(versionFromFile('.nvmrc', '# pinned\n\n  v24.1 # comment\n22\n'), 'v24.1')
+  assert.equal(versionFromFile('.tool-versions', 'python 3.13\nnodejs 24.21.0\n'), '24.21.0')
+  assert.equal(versionFromFile('package.json', '{"engines":{"node":"^24.1.0"}}'), '24')
+  assert.equal(versionFromFile('package.json', '{"volta":{"node":"22.x"},"engines":{"node":"20"}}'), '22')
+  const devEngines = {devEngines: {runtime: [{name: 'bun'}, {name: 'node', version: '~24.1.2'}]}, volta: {node: '20'}}
+  assert.equal(versionFromFile('package.json', JSON.stringify(devEngines)), '24.1')
+  assert.equal(versionFromFile('.node-version', '=24.21.0'), '24.21.0')
+  assert.throws(() => versionFromFile('package.json', '{"engines":{"node":">=20"}}'), /names no single version/)
+  assert.throws(() => versionFromFile('.nvmrc', '# nothing\n'), /names no single version/)
+})
+
+test('parseSpec normalizes aliases and the -pc suffix', () => {
+  assert.deepEqual(parseSpec(''), {spec: 'lts-0', pointerCompression: 'auto'})
+  assert.deepEqual(parseSpec('LTS/*'), {spec: 'lts-0', pointerCompression: 'false'})
+  assert.deepEqual(parseSpec('V24-PC'), {spec: '24', pointerCompression: 'true'})
+  assert.deepEqual(parseSpec('lts-1-pc'), {spec: 'lts-1', pointerCompression: 'true'})
+  assert.deepEqual(parseSpec('current'), {spec: 'latest', pointerCompression: 'false'})
+})
+
+test('ltsMajor and resolve pick the newest match', () => {
+  assert.equal(ltsMajor(official, 0), 24)
+  assert.equal(ltsMajor(official, 2), 20)
+  assert.equal(ltsMajor(official, 3), undefined)
+  assert.equal(resolve(official, 'x64', '24'), '24.21.0')
+  assert.equal(resolve(official, 'x64', '24.20'), '24.20.0')
+  assert.equal(resolve(official, 'x64', '2'), undefined)
+  assert.equal(resolve(official, 'x64', 'lts/krypton'), '24.21.0')
+  assert.equal(resolve(official, 'arm64', '20'), undefined)
+  assert.equal(resolve(official, 'x64', 'latest'), '26.1.0')
+})
+
+test('selectBuild prefers pointer compression only for the default', async () => {
+  const trusted = cache()
+  const opts = {arch: 'x64', trusted, temp: trusted}
+  assert.deepEqual(await selectBuild({...opts, nodeVersion: ''}), {version: '24.21.0', variant: PC_VARIANT})
+  assert.deepEqual(await selectBuild({...opts, nodeVersion: 'lts'}), {version: '24.21.0', variant: 'x64'})
+  assert.deepEqual(await selectBuild({...opts, nodeVersion: 'lts-1'}), {version: '22.30.0', variant: 'x64'})
+  assert.deepEqual(await selectBuild({...opts, nodeVersion: '24-pc'}), {version: '24.21.0', variant: PC_VARIANT})
+  assert.deepEqual(await selectBuild({...opts, arch: 'arm64', nodeVersion: ''}), {version: '24.21.0', variant: 'arm64'})
+  await assert.rejects(selectBuild({...opts, nodeVersion: 'lts-1-pc'}), /is 22.1.0, \d+ days behind 22.30.0/)
+  await assert.rejects(selectBuild({...opts, nodeVersion: 'lts-5'}), /there is no LTS line 'lts-5'/)
+  await assert.rejects(selectBuild({...opts, nodeVersion: '19'}), /no linux-x64 build matches '19'/)
+  await assert.rejects(selectBuild({...opts, arch: 'arm64', nodeVersion: '24-pc'}), /x64 only/)
+})
+
+test('install takes a complete build from the host cache', async () => {
+  const trusted = cache()
+  const dir = join(trusted, 'node', '24.21.0', 'x64')
+  mkdirSync(dir, {recursive: true})
+  writeFileSync(`${dir}.complete`, '')
+  writeFileSync(join(trusted, '.nvmrc'), 'lts/krypton\n')
+  const env = {NODE_CACHE_DIR: trusted, RUNNER_TEMP: trusted, GITHUB_WORKSPACE: trusted}
+  const node = await install({nodeVersion: '', nodeVersionFile: '.nvmrc', env})
+  assert.deepEqual(node, {bin: join(dir, 'bin'), version: 'v24.21.0', pointerCompression: false})
+  await assert.rejects(install({nodeVersionFile: 'missing', env}), /node-version-file missing does not exist/)
+})

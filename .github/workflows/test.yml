@@ -17,7 +17,7 @@ jobs:
       fail-fast: false
       matrix:
         action:
-          [container, playwright, semantic-release, semantic-release-check]
+          [container, playwright, semantic-release, semantic-release-check, setup-node]
     steps:
       - uses: livingdocsIO/actions/checkout@86efd8a9b04836f484d034ada991a77f8fb793a1
       - uses: ./setup-node
