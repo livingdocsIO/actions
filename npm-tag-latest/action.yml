@@ -31,7 +31,7 @@ inputs:
     description: The released branch, which is also its dist-tag
     default: ${{ github.ref_name }}
   releases-url:
-    description: JSON object of releases, the current one marked with `current: true` and named by `key`
+    description: "JSON object of releases, the current one marked with `current: true` and named by `key`"
     default: https://raw.githubusercontent.com/livingdocsIO/documentation/main/data/releases.json
 
 outputs:
