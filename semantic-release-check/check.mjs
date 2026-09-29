@@ -72,7 +72,9 @@ export function nextVersion(last, release) {
 // that the pull request's merge commit would bring along.
 export function readHistory({cwd, baseRef, tagPrefix}) {
   const git = (...args) => execFileSync('git', args, {cwd, encoding: 'utf8'})
-  const version = new RegExp(`^${tagPrefix.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(\\d+\\.\\d+\\.\\d+)$`)
+  const version = new RegExp(
+    `^${tagPrefix.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(\\d+\\.\\d+\\.\\d+)$`
+  )
   const tag = git('tag', '--merged', `origin/${baseRef}`, '--sort=-v:refname')
     .split('\n')
     .find((t) => version.test(t))
@@ -152,17 +154,21 @@ export async function verdict({analyze, baseRef, tagPrefix = 'v', lastVersion, m
 
 async function patchCheckRun({token, checkRunId, output}) {
   const api = process.env.GITHUB_API_URL || 'https://api.github.com'
-  const res = await fetch(`${api}/repos/${process.env.GITHUB_REPOSITORY}/check-runs/${checkRunId}`, {
-    method: 'PATCH',
-    headers: {
-      Accept: 'application/vnd.github+json',
-      Authorization: `Bearer ${token}`,
-      'X-GitHub-Api-Version': '2022-11-28',
-      'Content-Type': 'application/json'
-    },
-    body: JSON.stringify({output})
-  })
-  if (!res.ok) throw new Error(`GitHub API ${res.status} updating the check run: ${await res.text()}`)
+  const res = await fetch(
+    `${api}/repos/${process.env.GITHUB_REPOSITORY}/check-runs/${checkRunId}`,
+    {
+      method: 'PATCH',
+      headers: {
+        Accept: 'application/vnd.github+json',
+        Authorization: `Bearer ${token}`,
+        'X-GitHub-Api-Version': '2022-11-28',
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({output})
+    }
+  )
+  if (!res.ok)
+    throw new Error(`GitHub API ${res.status} updating the check run: ${await res.text()}`)
 }
 
 function setOutputs(outputs) {
@@ -178,14 +184,18 @@ async function main() {
   const mode = process.env.CONVENTIONAL_COMMITS || 'enforce'
   if (!BASE_REF) throw new Error('runs on pull_request events only')
   if (!CONVENTIONAL_MODES.includes(mode)) {
-    throw new Error(`conventional-commits must be one of ${CONVENTIONAL_MODES.join(', ')}, got '${mode}'`)
+    throw new Error(
+      `conventional-commits must be one of ${CONVENTIONAL_MODES.join(', ')}, got '${mode}'`
+    )
   }
 
   let history
   try {
     history = readHistory({cwd: REPO_PATH, baseRef: BASE_REF, tagPrefix: TAG_PREFIX})
   } catch (error) {
-    throw new Error(`needs a checkout with full history and tags (fetch-depth: 0): ${error.message}`)
+    throw new Error(
+      `needs a checkout with full history and tags (fetch-depth: 0): ${error.message}`
+    )
   }
 
   const analyze = await loadAnalyzer(ANALYZER_DIR)
