@@ -56,5 +56,5 @@ outputs:
     description: The npm that came with it
 
 runs:
-  using: node26
+  using: node24
   main: main.mjs

@@ -61,5 +61,5 @@ outputs:
     description: The workspace's package.json as compact JSON, '{}' without one
 
 runs:
-  using: node26
+  using: node24
   main: main.mjs
