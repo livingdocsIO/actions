@@ -1,66 +1,34 @@
 name: Semantic release
 description: >
-  Releases with semantic-release, as the livingdocs/semantic-release image did,
-  without the image: semantic-release 25.0.9 with @semantic-release/npm 13.1.5,
-  @semantic-release/github 12.0.9, commit-analyzer 13.0.1 and
-  release-notes-generator 14.1.1, and the image's presets and plugins.
+  Runs semantic-release 25 with one of our presets:
 
-  The repository's own semantic-release config, package.json `release` or a
-  .releaserc in `working-directory`, is read as with the image, `extends`
-  included. The image's presets resolve under its package name, e.g.
-  `"extends": "@livingdocs/semantic-release-presets/github-verify"`:
+  - `npm-github-verify`: npm + GitHub release, only patches on release-* branches
+  - `npm-github`: npm + GitHub release
+  - `github-verify`: GitHub release, only patches on release-* branches
+  - `github`: GitHub release
 
-  - `npm-github-verify`: analyze commits, release notes, build info, patch
-    releases only from release-* branches, publish to npm, GitHub release
-  - `npm-github`: the same without the release-* restriction
-  - `github-verify`, `github`: the same two without npm
+  package.json `release` picks one with
+  `"extends": "@livingdocs/semantic-release-presets/<preset>"`, else the
+  `preset` input does. Besides that, `release` may only set `branches`,
+  `tagFormat` and `npmPublish`; plugins and .releaserc files are refused.
 
-  `preset` names one of them to extend instead of the config's own `extends`.
-  The rest of the config wins over the preset: `branches` there sets the
-  release branches, `plugins` there replaces the preset's list. Plugins it
-  names resolve from this action's install, so one the action does not pin
-  goes into `extra-plugins`.
+  npm publishes through trusted publishing (`id-token: write`, no NPM_TOKEN).
+  Of the package's lifecycle scripts only `prepack` runs, after the version
+  bump and without the release's credentials: build before this step, and act
+  on the new version after it or on the tag.
 
-  The build-info plugin writes the CI run's details into package.json under
-  `ci` before npm packs it. The release-* restriction refuses a release other
-  than a patch on a branch matching `^release-`, also in dry-run mode.
-
-  npm publishes through trusted publishing: the job needs `id-token: write` and
-  the package a trusted publisher for the workflow on npmjs.com. No NPM_TOKEN.
-  GitHub is written with `token`, or else the livingdocs-release App token the
-  self-hosted runner mints on main and release-*, or else the job's token. The
-  token only reaches the pushes semantic-release makes; no credential is
-  written to the git config, and the checkout needs none persisted.
-
-  semantic-release runs on the job's node, e.g. from a preceding
-  livingdocsIO/actions/setup-node step, when semantic-release accepts it
-  (^22.14.0 || >=24.10.0) and its npm is 11.5.1 or later, the first to publish
-  through trusted publishing. Without such a node, or with `node-version` set,
-  the action installs one through livingdocsIO/actions/setup-node for its own
-  steps alone; the job's node stays first on PATH for the steps after it. The
-  packages are installed per job into RUNNER_TEMP from this action's lockfile,
-  with --ignore-scripts, never into the repository's node_modules.
-
-  Needs a checkout with full history and tags, as livingdocsIO/actions/checkout
-  makes by default. Permissions: `contents: write`, `issues: write` and
-  `pull-requests: write` for the GitHub plugin, `id-token: write` for npm.
-  Linux only; requires curl, jq and git.
+  Needs a full checkout with tags and write access to contents, issues and
+  pull-requests. Run it in a job that installs no dependencies.
 
 inputs:
   preset:
     description: >
-      npm-github-verify, npm-github, github-verify or github to extend in place
-      of the repository config's `extends`; empty keeps the config's own
+      npm-github-verify, npm-github, github-verify or github, used when
+      package.json release has no `extends`, which otherwise wins
     default: ''
   dry-run:
     description: true runs semantic-release --dry-run, which publishes, tags and comments nothing
     default: 'false'
-  extra-plugins:
-    description: >
-      Further npm package specs to install beside semantic-release, separated by
-      whitespace, e.g. `@semantic-release/git@10.0.1`, for the repository's own
-      config to name
-    default: ''
   working-directory:
     description: The package to release, where semantic-release reads its config
     default: .
@@ -73,38 +41,20 @@ inputs:
   token:
     description: >
       GitHub token for tags, releases and comments; empty takes the runner's
-      release App token where it minted one, else github.token
+      release App token where it minted one, else job-token
     default: ''
+  job-token:
+    description: The job's token, the fallback for `token`
+    default: ${{ github.token }}
 
 outputs:
   node-installed:
     description: true when the action installed its own node, false when it released with the job's
-    value: ${{ steps.install.outputs.node-installed }}
   node-version:
-    description: The node semantic-release ran on, e.g. v24.21.0
-    value: ${{ steps.install.outputs.node-version }}
+    description: The node npm published with, e.g. v24.21.0
   npm-version:
     description: The npm that came with it
-    value: ${{ steps.install.outputs.npm-version }}
 
 runs:
-  using: composite
-  steps:
-    - id: install
-      shell: bash
-      env:
-        NODE_VERSION: ${{ inputs.node-version }}
-        EXTRA_PLUGINS: ${{ inputs.extra-plugins }}
-      run: '"$GITHUB_ACTION_PATH/install.sh"'
-
-    - shell: bash
-      working-directory: ${{ inputs.working-directory }}
-      env:
-        RELEASE_DIR: ${{ steps.install.outputs.dir }}
-        NODE_BIN: ${{ steps.install.outputs.node-bin }}
-        NPMRC: ${{ steps.install.outputs.npmrc }}
-        PRESET: ${{ inputs.preset }}
-        DRY_RUN: ${{ inputs.dry-run }}
-        GH_TOKEN: ${{ inputs.token }}
-        JOB_TOKEN: ${{ github.token }}
-      run: '"$GITHUB_ACTION_PATH/release.sh"'
+  using: node26
+  main: main.mjs

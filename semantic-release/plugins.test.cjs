@@ -7,6 +7,7 @@ const {execFileSync} = require('node:child_process')
 
 const whitelist = require('./plugins/whitelist.cjs')
 const buildInfo = require('./plugins/build-info.cjs')
+const prepack = require('./plugins/prepack.cjs')
 
 const releaseBranches = {whitelist: [{baseBranch: '^release-', types: ['patch']}]}
 const verify = (branch, type) => whitelist.verifyRelease(releaseBranches, {branch: {name: branch}, nextRelease: {type}})
@@ -35,6 +36,44 @@ test('build-info writes the CI run into package.json', async () => {
   assert.equal(pkg.version, '1.0.0')
   assert.deepEqual({...pkg.ci, date: undefined}, {isCi: true, commit: 'abc', branch: 'main', date: undefined})
   assert.ok(!Number.isNaN(Date.parse(pkg.ci.date)))
+})
+
+function prepackFixture(scripts) {
+  const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'prepack-'))
+  fs.writeFileSync(path.join(cwd, 'package.json'), JSON.stringify({name: 'x', version: '2.1.0', scripts}))
+  return cwd
+}
+
+const releaseEnv = {
+  ...process.env,
+  npm_config_ignore_scripts: 'true',
+  GH_TOKEN: 'secret',
+  GIT_CREDENTIALS: 'x-access-token:secret',
+  ACTIONS_ID_TOKEN_REQUEST_TOKEN: 'secret'
+}
+const logger = {log() {}}
+
+test('prepack runs the prepack script alone, on the new version, without credentials', async () => {
+  const cwd = prepackFixture({
+    preprepack: 'touch ran-preprepack',
+    prepack: 'node -e "const p = require(\'./package.json\'); require(\'fs\').writeFileSync(\'out.json\', JSON.stringify({version: p.version, env: process.env}))"',
+    postprepack: 'touch ran-postprepack',
+    prepare: 'touch ran-prepare'
+  })
+  await prepack.prepare({}, {cwd, env: releaseEnv, logger})
+  const out = JSON.parse(fs.readFileSync(path.join(cwd, 'out.json'), 'utf8'))
+  assert.equal(out.version, '2.1.0')
+  for (const key of ['GH_TOKEN', 'GIT_CREDENTIALS', 'ACTIONS_ID_TOKEN_REQUEST_TOKEN']) assert.equal(out.env[key], undefined, key)
+  assert.deepEqual(fs.readdirSync(cwd).filter((f) => f.startsWith('ran-')), [])
+})
+
+test('prepack does nothing without a prepack script and fails with the script', async () => {
+  await prepack.prepare({}, {cwd: prepackFixture({prepare: 'exit 1'}), env: releaseEnv, logger})
+  await assert.rejects(prepack.prepare({}, {cwd: prepackFixture({prepack: 'exit 3'}), env: releaseEnv, logger}), {
+    code: 'EPREPACK',
+    semanticRelease: true,
+    message: /exit code 3/
+  })
 })
 
 test('every preset names only plugins its install resolves', () => {

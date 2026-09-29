@@ -75,18 +75,20 @@ jobs:
             '{name: "semantic-release-fixture", version: "0.0.0-development", private: true,
               release: {extends: "@livingdocs/semantic-release-presets/npm-github-verify", branches: [$branch]}}' \
             > .fixture/package.json
-          jq 'del(.release.extends) | .release.plugins =["@semantic-release/commit-analyzer", ["@semantic-release/exec", {verifyReleaseCmd: "echo exec plugin verified ${nextRelease.version}"}]]' \
+          jq 'del(.release.extends)' \
             .fixture/package.json > .fixture-own-config/package.json
+      # package.json release extends wins over the preset input.
       - id: preset
         uses: ./semantic-release
         with:
+          preset: github
           dry-run: "true"
           working-directory: .fixture
-      # The repository's own plugin list, with a plugin the action does not pin.
+      # Without an extends, the preset input picks the preset.
       - id: own-config
         uses: ./semantic-release
         with:
-          extra-plugins: "@semantic-release/exec@7.1.0"
+          preset: npm-github-verify
           dry-run: "true"
           working-directory: .fixture-own-config
       - name: No credentials left behind
