@@ -16,7 +16,8 @@ description: >
   runner/gha-authorize.sh): full history, every branch, no credentials. It is
   moved to `path` and the branch checked out; fetch-depth, fetch-tags,
   submodules and lfs do not apply. The runner clones it only when the
-  `repository:` is written literally, the default branch names it too, and the
+  `repository:` is written literally, the job runs for a push, a dispatch or a
+  pull request from a branch of this repository, and the
   job's actor can read it; its "Set up runner" log says why when it did not.
   `path` may be absolute here, under runner.temp say: a checkout nested in the
   workspace finds the workspace's .mocharc, .babelrc and the like by walking

@@ -67,8 +67,12 @@ if $seeded; then
   if [ -n "$PERMISSIONS" ]; then
     token_file="${GHA_JOB_STATE_DIR:-$HOME/.gha}/tokens/github/${repo#*/}"
     if [ -s "$token_file" ]; then
-      git -C "$dest" config "http.$GITHUB_SERVER_URL/.extraheader" \
-        "Authorization: Basic $(printf 'x-access-token:%s' "$(cat "$token_file")" | base64 | tr -d '\n')"
+      # A placeholder through git, the value through a file rewrite: the token
+      # never sits in argv, where the host's ps would show it.
+      git -C "$dest" config "http.$GITHUB_SERVER_URL/.extraheader" "Authorization: Basic GHA_TOKEN_PLACEHOLDER"
+      basic=$(printf 'x-access-token:%s' "$(cat "$token_file")" | base64 | tr -d '\n')
+      config=$(cat "$dest/.git/config")
+      printf '%s\n' "${config//GHA_TOKEN_PLACEHOLDER/$basic}" > "$dest/.git/config"
       granted=true
     elif [ "$REQUIRED" = false ]; then
       echo "::notice::checkout: the runner minted no token for $REPOSITORY ($PERMISSIONS); its \"Set up runner\" log says why. The clone is read-only, granted=false"
