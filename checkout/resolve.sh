@@ -65,8 +65,20 @@ if $seeded; then
   # in this clone's config, nowhere else in the job. Without one the clone is
   # still here, read-only; whether that fails the step is the workflow's call.
   if [ -n "$PERMISSIONS" ]; then
-    token_file="${GHA_JOB_STATE_DIR:-$HOME/.gha}/tokens/github/${repo#*/}"
+    # Named as the runner names it: the repository, then a hash of the
+    # permissions as canonical JSON. Read once; a second reader fails.
+    perms=$(printf '%s' "$PERMISSIONS" | tr ',' '\n' | sed -E 's/^[[:space:]]+//; s/[[:space:]]+$//; /^$/d' \
+      | jq -Rn '[inputs | capture("^(?<k>[a-z_-]+):[[:space:]]*(?<v>read|write)$") | {key: (.k | gsub("-"; "_")), value: .v}] | from_entries' | jq -cS .)
+    token_name="${repo#*/}-$(printf '%s' "$perms" | openssl dgst -sha256 | sed 's/.* //' | cut -c1-8)"
+    token_dir="${GHA_JOB_STATE_DIR:-$HOME/.gha}/tokens/github"
+    token_file="$token_dir/$token_name"
+    if [ -e "$token_dir/.consumed-$token_name" ]; then
+      echo "::error::checkout: the token for $REPOSITORY ($PERMISSIONS) was already read by an earlier step of this job; a token is read once, by the step that declared it"
+      exit 1
+    fi
     if [ -s "$token_file" ]; then
+      mv "$token_file" "$token_dir/.consumed-$token_name"
+      token_file="$token_dir/.consumed-$token_name"
       # A placeholder through git, the value through a file rewrite: the token
       # never sits in argv, where the host's ps would show it.
       git -C "$dest" config "http.$GITHUB_SERVER_URL/.extraheader" "Authorization: Basic GHA_TOKEN_PLACEHOLDER"

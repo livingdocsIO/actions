@@ -45,9 +45,20 @@ runs:
       run: |
         set -euo pipefail
         # The file is named as the runner names it: the repository names,
-        # lowercase, sorted, joined with +.
+        # lowercase, sorted, joined with +, then a hash of the permissions as
+        # canonical JSON, so this step reads exactly the token its inputs
+        # describe. Read once: the file is moved aside, and a second reader
+        # of the same declaration fails the job.
         name=$(printf '%s' "$REPOSITORIES" | tr ', ' '\n\n' | sed '/^$/d' | tr '[:upper:]' '[:lower:]' | sort -u | sed 's#.*/##' | paste -sd+ -)
-        file="${GHA_JOB_STATE_DIR:-$HOME/.gha}/tokens/github/$name"
+        perms=$(printf '%s' "$PERMISSIONS" | tr ',' '\n' | sed -E 's/^[[:space:]]+//; s/[[:space:]]+$//; /^$/d' \
+          | jq -Rn '[inputs | capture("^(?<k>[a-z_-]+):[[:space:]]*(?<v>read|write)$") | {key: (.k | gsub("-"; "_")), value: .v}] | from_entries' | jq -cS .)
+        name="$name-$(printf '%s' "$perms" | openssl dgst -sha256 | sed 's/.* //' | cut -c1-8)"
+        dir="${GHA_JOB_STATE_DIR:-$HOME/.gha}/tokens/github"
+        file="$dir/$name"
+        if [ -e "$dir/.consumed-$name" ]; then
+          echo "::error::token: the token for $name was already read by an earlier step of this job; a token is read once, by the step that declared it"
+          exit 1
+        fi
         if [ ! -s "$file" ]; then
           if [ "$REQUIRED" = false ]; then
             echo "::notice::token: the runner minted no token for $name ($PERMISSIONS); its \"Set up runner\" log says why. granted=false"
@@ -57,4 +68,5 @@ runs:
           echo "::error::token: the runner minted no token for $name ($PERMISSIONS); its \"Set up runner\" log says why"
           exit 1
         fi
-        printf 'token=%s\ngranted=true\n' "$(cat "$file")" >> "$GITHUB_OUTPUT"
+        mv "$file" "$dir/.consumed-$name"
+        printf 'token=%s\ngranted=true\n' "$(cat "$dir/.consumed-$name")" >> "$GITHUB_OUTPUT"
