@@ -1,0 +1,8 @@
+{
+  "name": "wait-for-workflow",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test"
+  }
+}

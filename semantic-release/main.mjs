@@ -1,27 +1,22 @@
-// Installs semantic-release with its plugins for this action alone and runs it
-// on the action's node, with the job's npm when it can publish, else with one
-// setup-node installs.
-//
-// setup-node's install() at the same ref as this action puts nothing on the
-// job's PATH, env or outputs, so the job's own node, npm and npmrc stay what
-// the workflow set up.
-//
-// The packages go into a fresh directory in RUNNER_TEMP, from the lockfile,
-// with --ignore-scripts: semantic-release can mint the npm publish token, so no
-// install script may run, and nothing is written to the consumer's
-// node_modules or to a cache a later job runs from. On our runners ~/.npm is
-// the host's pre-populated npm cache, which makes this an offline install once
-// the lockfile is in it.
 import {spawnSync} from 'node:child_process'
 import {appendFileSync, cpSync, mkdirSync, mkdtempSync, readFileSync} from 'node:fs'
 import {homedir} from 'node:os'
 import {delimiter, join, resolve} from 'node:path'
 import {install, SetupError, writeNpmrc} from '../setup-node/install.mjs'
-import {canRelease, configFiles, dryRunArgs, githubToken, localBins, releasePlan} from './release.mjs'
+import {
+  canRelease,
+  configFiles,
+  dryRunArgs,
+  githubToken,
+  localBins,
+  releasePlan
+} from './release.mjs'
 
 const input = (name) => (process.env[`INPUT_${name.toUpperCase()}`] ?? '').trim()
 const annotate = (level, message) =>
-  console.log(`::${level}::semantic-release: ${message.replaceAll('%', '%25').replaceAll('\n', '%0A')}`)
+  console.log(
+    `::${level}::semantic-release: ${message.replaceAll('%', '%25').replaceAll('\n', '%0A')}`
+  )
 const fail = (message) => {
   annotate('error', message)
   process.exit(1)
@@ -30,7 +25,13 @@ const fail = (message) => {
 // Nothing spawned from here gets the inputs, the runner's own credentials or
 // a NODE_OPTIONS an earlier step set. The id-token request variables stay, npm
 // trusted publishing needs them.
-const STRIPPED = ['ACTIONS_RUNTIME_TOKEN', 'ACTIONS_RUNTIME_URL', 'ACTIONS_RESULTS_URL', 'ACTIONS_CACHE_URL', 'NODE_OPTIONS']
+const STRIPPED = [
+  'ACTIONS_RUNTIME_TOKEN',
+  'ACTIONS_RUNTIME_URL',
+  'ACTIONS_RESULTS_URL',
+  'ACTIONS_CACHE_URL',
+  'NODE_OPTIONS'
+]
 const env = {...process.env}
 for (const key of Object.keys(env)) {
   if (key.startsWith('INPUT_') || STRIPPED.includes(key)) delete env[key]

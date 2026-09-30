@@ -5,13 +5,14 @@ import {crc32} from 'node:zlib'
 
 // Traces, videos and screenshots are compressed already, so entries are
 // stored, not deflated: zipping costs one copy and no CPU.
-export async function zipDirectory (dir, out) {
+export async function zipDirectory(dir, out) {
   const files = (await readdir(dir, {recursive: true, withFileTypes: true}))
     .filter((d) => d.isFile())
     .map((d) => path.relative(dir, path.join(d.parentPath, d.name)))
     .sort()
   const stream = createWriteStream(out)
-  const write = (buf) => new Promise((resolve, reject) => stream.write(buf, (err) => (err ? reject(err) : resolve())))
+  const write = (buf) =>
+    new Promise((resolve, reject) => stream.write(buf, (err) => (err ? reject(err) : resolve())))
   const central = []
   let offset = 0
 

@@ -1,0 +1,9 @@
+{
+  "name": "@livingdocs/actions",
+  "version": "0.0.0-development",
+  "private": true,
+  "release": {
+    "extends": "@livingdocs/semantic-release-presets/github",
+    "branches": [{"name": "main"}]
+  }
+}
