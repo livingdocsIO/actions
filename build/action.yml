@@ -94,10 +94,6 @@ runs:
         PROVENANCE: ${{ inputs.provenance }}
         LABELS: ${{ inputs.labels }}
         VERSION: ${{ inputs.version }}
-        REF_TYPE: ${{ github.ref_type }}
-        REF_NAME: ${{ github.head_ref || github.ref_name }}
-        PR_BASE: ${{ github.base_ref }}
-        PUSH_BASE: ${{ github.event.base_ref }}
       run: |
         set -euo pipefail
         first_tag=$(printf '%s\n' "$TAGS" | tr ',' '\n' | tr -d ' \t\r' | grep -m1 . || true)
@@ -110,51 +106,9 @@ runs:
         if [ -z "$VERSION" ] && [ "$image" != "$first_tag" ]; then VERSION=${first_tag##*:}; fi
 
         repo_json=$(gh api "repos/$GITHUB_REPOSITORY")
-        default_branch=$(jq -r .default_branch <<< "$repo_json")
 
-        # t: tag, m: default branch, b: any other branch. The image is part of
-        # the key so a repository building several images keeps them apart.
-        key() { echo "$1$(printf '%s' "$image:$2" | md5sum | cut -c1-7)"; }
-        branch_key() {
-          if [ "$1" = "$default_branch" ]; then key m "$1"; else key b "$1"; fi
-        }
-
-        if [ "$REF_TYPE" = tag ]; then write=$(key t "$REF_NAME"); else write=$(branch_key "$REF_NAME"); fi
-
-        # A cache manifest is only found under its exact ref, so a build also
-        # imports the branches its commit came through: those whose tip is the
-        # commit or the parent a merge brought in.
-        related="$PR_BASE ${PUSH_BASE#refs/heads/}"
-        points_at=()
-        for c in "$GITHUB_SHA" "$GITHUB_SHA^2"; do
-          c=$(git -C "$CONTEXT" rev-parse -q --verify "$c^{commit}" 2>/dev/null) || continue
-          points_at+=(--points-at="$c")
-        done
-        if [ ${#points_at[@]} -gt 0 ]; then
-          related="$related $(git -C "$CONTEXT" for-each-ref "${points_at[@]}" \
-            --format='%(refname:lstrip=3)' refs/remotes/origin 2>/dev/null | grep -vx HEAD || true)"
-        fi
-        keys=$(for b in $related; do branch_key "$b"; done)
-        keys=$(printf '%s\n' "$write" $keys "$(branch_key "$default_branch")" | awk '!seen[$0]++')
-
-        # `/` stays: the hosts scope the job's registry token to exactly
-        # <namespace>/<owner>/<repo>
-        repo=$(printf '%s' "$GITHUB_REPOSITORY" | tr '[:upper:]' '[:lower:]' | tr -c '[:alnum:]._/-' '-')
-
-        from="" to=""
-        if [ -n "${BUILD_REGISTRIES:-}" ] && [ "$POLICY" != off ]; then
-          for reg in $BUILD_REGISTRIES; do
-            base="$reg/${REGISTRY_NAMESPACE:-buildcache}/$repo"
-            # registry.insecure: plain HTTP on a private address, without a
-            # buildkitd config entry per registry. ignore-error: a registry
-            # that is down costs the cache, never the build.
-            for k in $keys; do
-              from="${from:+$from$'\n'}type=registry,ref=$base:$k,registry.insecure=true"
-            done
-            [ "$POLICY" = read-write ] &&
-              to="${to:+$to$'\n'}type=registry,ref=$base:$write,mode=$MODE,compression=zstd,oci-mediatypes=true,image-manifest=true,ignore-error=true,registry.insecure=true"
-          done
-        fi
+        # The layer cache's refs come from the job's registry token; cache-refs.sh says why.
+        "$GITHUB_ACTION_PATH/cache-refs.sh" "$image" "$MODE" "$POLICY" >> "$GITHUB_OUTPUT"
 
         # A push goes through crane from an OCI layout, not BuildKit: the hosts'
         # shared BuildKit mounts layers from any repository it pushed them to
@@ -183,8 +137,6 @@ runs:
         # Heredocs because the runner never decodes a %0A there. Last line for
         # a key wins in buildx, so the caller's labels override the derived ones.
         {
-          printf 'from<<CACHE_EOF\n%s\nCACHE_EOF\n' "$from"
-          printf 'to<<CACHE_EOF\n%s\nCACHE_EOF\n' "$to"
           printf 'outputs<<OUTPUTS_EOF\n%s\nOUTPUTS_EOF\n' "$out"
           echo "layout=$layout"
           echo "provenance=$provenance"
