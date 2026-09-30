@@ -4,6 +4,10 @@
   "private": true,
   "release": {
     "extends": "@livingdocs/semantic-release-presets/github",
-    "branches": [{"name": "main"}]
+    "branches": [
+      {
+        "name": "main"
+      }
+    ]
   }
 }

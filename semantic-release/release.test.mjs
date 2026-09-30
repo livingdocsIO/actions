@@ -3,7 +3,15 @@ import {mkdirSync, mkdtempSync, writeFileSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {test} from 'node:test'
-import {atLeast, canRelease, configFiles, dryRunArgs, githubToken, localBins, releasePlan} from './release.mjs'
+import {
+  atLeast,
+  canRelease,
+  configFiles,
+  dryRunArgs,
+  githubToken,
+  localBins,
+  releasePlan
+} from './release.mjs'
 
 test('atLeast compares versions numerically', () => {
   assert.ok(atLeast('24.10.0', '24.10.0'))
@@ -28,12 +36,21 @@ test('dryRunArgs takes true or false', () => {
 })
 
 test('releasePlan takes the release extends, else the preset input', () => {
-  const own = {extends: '@livingdocs/semantic-release-presets/github', branches: ['main'], npmPublish: false}
+  const own = {
+    extends: '@livingdocs/semantic-release-presets/github',
+    branches: ['main'],
+    npmPublish: false
+  }
   assert.deepEqual(releasePlan(own, ''), {warnings: []})
   assert.deepEqual(releasePlan(own, 'npm-github'), {
-    warnings: ['preset npm-github ignored, package.json release extends @livingdocs/semantic-release-presets/github']
+    warnings: [
+      'preset npm-github ignored, package.json release extends @livingdocs/semantic-release-presets/github'
+    ]
   })
-  assert.deepEqual(releasePlan({branches: ['main'], tagFormat: 'v${version}'}, 'npm-github'), {preset: 'npm-github', warnings: []})
+  assert.deepEqual(releasePlan({branches: ['main'], tagFormat: 'v${version}'}, 'npm-github'), {
+    preset: 'npm-github',
+    warnings: []
+  })
   assert.deepEqual(releasePlan(undefined, 'github'), {preset: 'github', warnings: []})
   assert.throws(() => releasePlan(undefined, ''), /no preset: set the preset input/)
   assert.throws(() => releasePlan(undefined, 'npm'), /unknown preset 'npm'/)
@@ -44,15 +61,34 @@ test('releasePlan says what to write instead of anything that loads code', () =>
   const fails = (release, ...patterns) => {
     for (const pattern of patterns) assert.throws(() => releasePlan(release, 'github'), pattern)
   }
-  fails({plugins: ['@semantic-release/github']}, /release.plugins \["@semantic-release\/github"\]\n  loads plugins, set "extends"/)
-  fails({verifyRelease: [{path: 'semantic-release-verify-patch'}]}, /release.verifyRelease .*\n  loads plugins/, /presets\/github-verify {6}GitHub release, only patches/)
+  fails(
+    {plugins: ['@semantic-release/github']},
+    /release.plugins \["@semantic-release\/github"\]\n  loads plugins, set "extends"/
+  )
+  fails(
+    {verifyRelease: [{path: 'semantic-release-verify-patch'}]},
+    /release.verifyRelease .*\n  loads plugins/,
+    /presets\/github-verify {6}GitHub release, only patches/
+  )
   fails({analyzeCommits: './x.js'}, /release.analyzeCommits "\.\/x\.js"\n  loads plugins/)
-  fails({extends: './preset.js'}, /release.extends "\.\/preset\.js"\n  set "extends" to one of our presets/)
-  fails({extends: '@livingdocs/semantic-release-presets/../x'}, /set "extends" to one of our presets/)
-  fails({branch: 'development'}, /release.branch "development"\n  was removed in semantic-release 16, write "branches": \["development"\]/)
+  fails(
+    {extends: './preset.js'},
+    /release.extends "\.\/preset\.js"\n  set "extends" to one of our presets/
+  )
+  fails(
+    {extends: '@livingdocs/semantic-release-presets/../x'},
+    /set "extends" to one of our presets/
+  )
+  fails(
+    {branch: 'development'},
+    /release.branch "development"\n  was removed in semantic-release 16, write "branches": \["development"\]/
+  )
   fails({npmPublish: 'false'}, /release.npmPublish "false"\n  must be true or false/)
   fails({tagFormat: 1}, /release.tagFormat 1\n  must be a string/)
-  fails({ci: false}, /release.ci false\n  is not supported, remove it; release may set extends, branches, tagFormat, npmPublish/)
+  fails(
+    {ci: false},
+    /release.ci false\n  is not supported, remove it; release may set extends, branches, tagFormat, npmPublish/
+  )
   fails({plugins: [], branch: 'x'}, /release.plugins \[\][^]*\nrelease.branch "x"/)
 })
 
@@ -61,10 +97,20 @@ test('configFiles finds the config files semantic-release would read', () => {
   writeFileSync(join(cwd, 'package.json'), '{}')
   assert.deepEqual(configFiles(cwd), [])
   mkdirSync(join(cwd, '.config'))
-  for (const file of ['.releaserc', '.releaserc.yml', '.config/releaserc.json', 'release.config.cjs']) {
+  for (const file of [
+    '.releaserc',
+    '.releaserc.yml',
+    '.config/releaserc.json',
+    'release.config.cjs'
+  ]) {
     writeFileSync(join(cwd, file), '{}')
   }
-  assert.deepEqual(configFiles(cwd), ['.releaserc', '.config/releaserc.json', '.releaserc.yml', 'release.config.cjs'])
+  assert.deepEqual(configFiles(cwd), [
+    '.releaserc',
+    '.config/releaserc.json',
+    '.releaserc.yml',
+    'release.config.cjs'
+  ])
 })
 
 test('localBins finds npm and node in node_modules/.bin up to the root', () => {
@@ -75,7 +121,10 @@ test('localBins finds npm and node in node_modules/.bin up to the root', () => {
   assert.deepEqual(localBins(cwd), [])
   writeFileSync(join(cwd, 'node_modules/.bin/node'), '')
   writeFileSync(join(root, 'node_modules/.bin/npm'), '')
-  assert.deepEqual(localBins(cwd), [join(cwd, 'node_modules/.bin/node'), join(root, 'node_modules/.bin/npm')])
+  assert.deepEqual(localBins(cwd), [
+    join(cwd, 'node_modules/.bin/node'),
+    join(root, 'node_modules/.bin/npm')
+  ])
 })
 
 test('githubToken prefers the input, then the runner token for the repository, then app-token, then the job token', () => {

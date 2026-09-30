@@ -1,12 +1,5 @@
-// Refuses a release whose type the branch does not allow, e.g. a minor release
-// from a release-* branch.
-//
-// In the livingdocs/semantic-release image this hook was named verifyCondition,
-// which semantic-release never calls, so it never ran. It is verifyRelease now:
-// verifyConditions runs before the commits are analyzed and has no nextRelease
-// to check yet. The branch is context.branch, the one being released, not the
-// first entry of options.branches the image read. verifyRelease also runs in
-// dry-run mode, so a dry run shows the refusal too.
+// Refuses a release type the branch does not allow, e.g. a minor from release-*.
+// verifyRelease, because verifyConditions runs before nextRelease exists.
 module.exports = {
   async verifyRelease(pluginConfig, context) {
     const {nextRelease, branch} = context

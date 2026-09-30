@@ -1,45 +1,31 @@
 name: npm tag latest
 description: >
-  Moves the npm `latest` dist-tag to the version the current release branch
-  last published, when the pushed branch is the current Livingdocs release.
-  semantic-release publishes a release-* branch under a dist-tag named after
-  the branch, so without this `latest` would stay on the previous release.
-
-  The current release is the entry with `current: true` in the documentation's
-  releases.json. On any other branch, or when the branch has published nothing
-  yet, the action does nothing. The branch's dist-tag already being `latest`
-  is not an error either, so the step can follow every release.
-
-  npm dist-tags cannot go through trusted publishing, so `token` has to be an
-  npm token with publish rights on the package. It reaches npm through a
-  temporary userconfig in RUNNER_TEMP, never the repository's .npmrc.
-
-  Requires curl, jq and npm on the runner, e.g. from a preceding
-  livingdocsIO/actions/setup-node step.
+  Moves the npm `latest` tag to the current Livingdocs release branch. Does
+  nothing on other branches.
 
 inputs:
   token:
-    description: npm token allowed to change the package's dist-tags
+    description: npm token that can change dist-tags
     required: true
   package:
-    description: Package name; empty reads it from package.json in `working-directory`
+    description: Package name; defaults to package.json
     default: ''
   working-directory:
-    description: Where package.json is read when `package` is empty
+    description: Directory of package.json
     default: .
   branch:
-    description: The released branch, which is also its dist-tag
+    description: The released branch
     default: ${{ github.ref_name }}
   releases-url:
-    description: "JSON object of releases, the current one marked with `current: true` and named by `key`"
+    description: URL of releases.json
     default: https://raw.githubusercontent.com/livingdocsIO/documentation/main/data/releases.json
 
 outputs:
   tagged:
-    description: true when `latest` was moved, false otherwise
+    description: true when `latest` was moved
     value: ${{ steps.tag.outputs.tagged }}
   version:
-    description: The version `latest` points to when the branch is the current release, e.g. 290.3.1
+    description: The version `latest` points to
     value: ${{ steps.tag.outputs.version }}
 
 runs:

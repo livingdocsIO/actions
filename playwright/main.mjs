@@ -40,8 +40,7 @@ const exited = new Promise((resolve) => {
   child.on('close', (code, signal) => resolve(code ?? (signal ? 1 : 0)))
 })
 
-// Upload failed attempts while the tests still run, so their traces can be
-// opened long before a slow suite ends.
+// Upload while the tests still run, so traces are available early.
 let code = null
 exited.then((c) => (code = c))
 while (code === null) {
@@ -53,8 +52,10 @@ outbox.writeSummary()
 
 if (code !== 0) {
   if (!outbox.seen.size) {
-    console.log('::notice::playwright: no failed attempt reached the outbox. Add the reporter to playwright.config: ' +
-      'reporter: [...(process.env.PLAYWRIGHT_STREAM_REPORTER ? [[process.env.PLAYWRIGHT_STREAM_REPORTER]] : []), ["list"]]')
+    console.log(
+      '::notice::playwright: no failed attempt reached the outbox. Add the reporter to playwright.config: ' +
+        'reporter: [...(process.env.PLAYWRIGHT_STREAM_REPORTER ? [[process.env.PLAYWRIGHT_STREAM_REPORTER]] : []), ["list"]]'
+    )
   }
   console.log(`::error::playwright: the tests exited with ${code}`)
 }

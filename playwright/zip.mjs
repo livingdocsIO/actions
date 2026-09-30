@@ -3,8 +3,7 @@ import {readdir, stat} from 'node:fs/promises'
 import path from 'node:path'
 import {crc32} from 'node:zlib'
 
-// Traces, videos and screenshots are compressed already, so entries are
-// stored, not deflated: zipping costs one copy and no CPU.
+// The files are compressed already, so entries are stored, not deflated.
 export async function zipDirectory(dir, out) {
   const files = (await readdir(dir, {recursive: true, withFileTypes: true}))
     .filter((d) => d.isFile())

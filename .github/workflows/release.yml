@@ -20,6 +20,5 @@ jobs:
     steps:
       - uses: livingdocsIO/actions/checkout@86efd8a9b04836f484d034ada991a77f8fb793a1
       - uses: ./wait-for-workflow
-        with:
-          workflow: test.yml
+        with: { workflow: test.yml }
       - uses: ./semantic-release

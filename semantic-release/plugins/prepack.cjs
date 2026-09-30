@@ -1,10 +1,5 @@
-// Runs the package's prepack script, the one lifecycle script the release
-// keeps: npm_config_ignore_scripts skips all others. It runs in the prepare
-// step after @semantic-release/npm has written the new version, so a manifest
-// or readme it generates carries it. npm run still runs the named script with
-// ignore-scripts set, only not its pre and post hooks.
-//
-// The script gets none of the release's credentials in its env.
+// Runs only the package's prepack script, after the version bump and without
+// the release's credentials.
 const {spawnSync} = require('node:child_process')
 const {readFileSync} = require('node:fs')
 const {join} = require('node:path')
@@ -31,7 +26,11 @@ module.exports = {
     if (!pkg.scripts?.prepack) return
 
     logger.log('Running the prepack script')
-    const run = spawnSync('npm', ['run', 'prepack'], {cwd, env: withoutCredentials(env), stdio: 'inherit'})
+    const run = spawnSync('npm', ['run', 'prepack'], {
+      cwd,
+      env: withoutCredentials(env),
+      stdio: 'inherit'
+    })
     if (run.status === 0) return
 
     const {default: SemanticReleaseError} = await import('@semantic-release/error')

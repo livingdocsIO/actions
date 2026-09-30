@@ -1,14 +1,17 @@
 import path from 'node:path'
 
-export function input (name, env = process.env) {
+export function input(name, env = process.env) {
   return (env[`INPUT_${name.toUpperCase()}`] ?? '').trim()
 }
 
-export function lines (value) {
-  return value.split('\n').map((l) => l.trim()).filter((l) => l && !l.startsWith('#'))
+export function lines(value) {
+  return value
+    .split('\n')
+    .map((l) => l.trim())
+    .filter((l) => l && !l.startsWith('#'))
 }
 
-export function split (value) {
+export function split(value) {
   const args = []
   let current = null
   let quote = null
@@ -35,20 +38,22 @@ export function split (value) {
   return args
 }
 
-export function imageName (image) {
+export function imageName(image) {
   return image.split('@')[0].split('/').pop().split(':')[0]
 }
 
-export function pickJobNetwork (networks) {
+export function pickJobNetwork(networks) {
   const found = networks.filter((n) => n.startsWith('github_network_'))
   if (found.length > 1) {
-    throw new Error(`Found ${found.length} job networks (${found.join(', ')}), pass the network input`)
+    throw new Error(
+      `Found ${found.length} job networks (${found.join(', ')}), pass the network input`
+    )
   }
   return found[0] ?? ''
 }
 
 // Shaped like job.services, so wait-for-datastores takes it next to toJSON(job.services).
-export function serviceEntry (key, id, network, inspectedPorts) {
+export function serviceEntry(key, id, network, inspectedPorts) {
   const ports = {}
   for (const [port, bindings] of Object.entries(inspectedPorts ?? {})) {
     if (bindings?.length) ports[port.split('/')[0]] = bindings[0].HostPort
@@ -56,7 +61,7 @@ export function serviceEntry (key, id, network, inspectedPorts) {
   return {[key]: {id, network, ports}}
 }
 
-export function buildRun (inputs, workspace) {
+export function buildRun(inputs, workspace) {
   if (!inputs.image) throw new Error('The image input is required')
   const detach = inputs.detach !== 'false'
   const args = ['run', '--quiet', detach ? '--detach' : '--rm']

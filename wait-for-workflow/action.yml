@@ -1,39 +1,24 @@
 name: Wait for workflow
 description: >
-  Blocks until another workflow's run for the same commit has completed, and
-  fails unless it succeeded. With `job` set, only that job of the run counts,
-  so a release can depend on the unit tests without also waiting for slower
-  or flakier jobs in the same workflow.
-
-  This is the push-triggered stand-in for `on: workflow_run`. Our self-hosted
-  runners mint the release App token only for push, workflow_dispatch and
-  schedule events, and a workflow_run run sees the default branch in
-  GITHUB_REF, so semantic-release could neither push a tag nor tell a
-  release-* branch apart from main.
-
-  The run is looked up by commit and event, and the latest attempt of it is
-  read, so re-running the awaited workflow while this waits is picked up. A
-  run that already failed stays failed here; re-run this job after it. A run
-  superseded in its concurrency group before it started has no jobs, and
-  counts as cancelled.
-
-  The calling job needs `actions: read`.
+  Waits for another workflow run on the same commit and fails if it did not
+  succeed. Needs `actions: read`.
 
 inputs:
   workflow:
-    description: File name of the workflow to wait for, e.g. test.yml
+    description: Workflow file name, e.g. test.yml
     required: true
   job:
-    description: Name of the one job in that workflow to wait for; empty waits for the whole run
+    description: Only wait for this job; empty waits for the whole run
     default: ''
   sha:
-    description: Commit whose run to wait for
+    description: Commit of the run
     default: ${{ github.sha }}
   event:
-    description: Event that triggered the awaited run
+    description: Event of the run
     default: ${{ github.event_name }}
   token:
-    description: Token with actions read access to this repository
+    description: >
+      Token with `actions: read`
     default: ${{ github.token }}
   interval:
     description: Seconds between polls

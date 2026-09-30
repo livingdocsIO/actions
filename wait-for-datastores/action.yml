@@ -1,38 +1,17 @@
 name: Wait for datastores
 description: >
-  Blocks until every datastore a job depends on accepts connections, then
-  returns. Probes the job's service containers and any extra endpoints given,
-  so one step covers both what `services:` started and what a `docker run -d`
-  in an earlier step did.
-
-  Hand the whole `services:` block over with "services: toJSON(job.services)"
-  in an expression, and it is covered without naming anything in it. The caller
-  has to do that: the job context is not available to an action, not in a step
-  and not in an input default, where it fails the action's template validation
-  outright. Every published port becomes a TCP probe against 127.0.0.1, which is
-  where a non-container job reaches them; the service container names resolve
-  only for container jobs.
-
-  `endpoints` adds to that rather than replacing it. An endpoint with an http://
-  or https:// scheme is probed with a GET and is ready on any 2xx, anything else
-  is host:port and is ready as soon as a TCP connect succeeds. Prefer the HTTP
-  form where the service has a readiness route — Elasticsearch binds 9200 well
-  before the cluster will answer a query, so `/_cluster/health` is a real check
-  and a TCP connect is close to none. To wait for one endpoint and nothing else,
-  pass `endpoints` alone.
-
-  Requires `jq` on the runner, which GitHub-hosted images and our self-hosted
-  runner image both ship.
+  Waits until the job service containers and the given endpoints accept
+  connections. Pass toJSON(job.services) as `services`.
 
 inputs:
   services:
-    description: The job's service containers, as toJSON(job.services)
+    description: toJSON(job.services)
     default: '{}'
   endpoints:
-    description: Extra endpoints to wait for, whitespace- or newline-separated
+    description: More endpoints, host:port or http(s) URLs, space- or newline-separated
     default: ''
   timeout:
-    description: Seconds to wait per endpoint before failing the step
+    description: Seconds to wait per endpoint
     default: '120'
   interval:
     description: Seconds between attempts

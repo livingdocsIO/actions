@@ -1,20 +1,12 @@
-// A Playwright reporter the playwright action hooks up through
-// PLAYWRIGHT_STREAM_REPORTER. For every failed attempt it copies the attempt's
-// attachments (trace, video, screenshots, …) into its own directory of
-// PLAYWRIGHT_STREAM_DIR next to a result.json in the shape of Playwright's
-// JSON reporter, then drops a `<name>.ready` marker for the action to zip and
-// upload. It never uploads anything itself and needs no credentials.
-//
-// Listed before Playwright's own reporters, its onEnd waits for the action to
-// answer each attempt with a `<name>.link` and adds the link as an attachment,
-// which the list and line reporters then print below the attempt's trace.
+// Copies each failed attempt into PLAYWRIGHT_STREAM_DIR for the action to upload,
+// and attaches the link the action answers with.
 import {copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync} from 'node:fs'
 import path from 'node:path'
 import {setTimeout as sleep} from 'node:timers/promises'
 
 const failed = new Set(['failed', 'timedOut', 'interrupted'])
 
-export function slug (value, max = 60) {
+export function slug(value, max = 60) {
   return String(value)
     .normalize('NFKD')
     .replace(/[^\w.-]+/g, '-')
@@ -24,9 +16,8 @@ export function slug (value, max = 60) {
     .replace(/-+$/, '')
 }
 
-// Artifact names are unique per workflow run, and every attempt has its own
-// test id and retry; the prefix tells jobs apart that run the same tests.
-export function attemptName ({prefix, project, title, testId, retry}) {
+// The prefix tells apart jobs that run the same tests.
+export function attemptName({prefix, project, title, testId, retry}) {
   const parts = [prefix, project, title].map((p) => slug(p ?? '', 50)).filter(Boolean)
   return [...parts, String(testId).slice(0, 8), `retry${retry}`].join('-')
 }
@@ -42,7 +33,7 @@ const extensions = {
   'text/html': '.html'
 }
 
-function fileName (attachment, used) {
+function fileName(attachment, used) {
   const base = attachment.path
     ? path.basename(attachment.path)
     : `${slug(attachment.name) || 'attachment'}${extensions[attachment.contentType] ?? ''}`
@@ -52,11 +43,11 @@ function fileName (attachment, used) {
   return name
 }
 
-const text = (chunks) => chunks.map((c) => (typeof c === 'string' ? c : Buffer.from(c).toString('utf8'))).join('')
+const text = (chunks) =>
+  chunks.map((c) => (typeof c === 'string' ? c : Buffer.from(c).toString('utf8'))).join('')
 
-// titlePath() starts with the root suite ('') and the project; the rest is
-// file, describe blocks and title, as Playwright's list reporter prints them.
-export function testPath (test) {
+// titlePath() starts with the root suite ('') and the project.
+export function testPath(test) {
   const project = test.parent?.project?.()?.name ?? ''
   let titles = test.titlePath()
   if (titles[0] === '') titles = titles.slice(1)
@@ -64,7 +55,7 @@ export function testPath (test) {
   return titles
 }
 
-export function resultJson (test, result, attachments) {
+export function resultJson(test, result, attachments) {
   return {
     test: {
       id: test.id,
@@ -98,18 +89,18 @@ export function resultJson (test, result, attachments) {
 }
 
 export default class StreamReporter {
-  constructor (options = {}) {
+  constructor(options = {}) {
     this.dir = options.dir ?? process.env.PLAYWRIGHT_STREAM_DIR
     this.prefix = options.prefix ?? process.env.PLAYWRIGHT_STREAM_PREFIX ?? ''
     this.idle = options.idle ?? 60000
     this.pending = new Map()
   }
 
-  printsToStdio () {
+  printsToStdio() {
     return false
   }
 
-  onTestEnd (test, result) {
+  onTestEnd(test, result) {
     if (!this.dir || !failed.has(result.status)) return
     try {
       this.pending.set(this.write(test, result), result)
@@ -119,7 +110,7 @@ export default class StreamReporter {
   }
 
   // Gives up once no answer arrived for `idle` ms, e.g. outside the action.
-  async onEnd () {
+  async onEnd() {
     let deadline = Date.now() + this.idle
     while (this.pending.size && Date.now() < deadline) {
       for (const [name, result] of this.pending) {
@@ -128,7 +119,12 @@ export default class StreamReporter {
         this.pending.delete(name)
         deadline = Date.now() + this.idle
         const link = readFileSync(file, 'utf8').trim()
-        if (link) result.attachments.push({name: 'Playwright Viewer', contentType: 'text/plain', body: Buffer.from(link)})
+        if (link)
+          result.attachments.push({
+            name: 'Playwright Viewer',
+            contentType: 'text/plain',
+            body: Buffer.from(link)
+          })
       }
       if (this.pending.size) await sleep(200)
     }
@@ -136,7 +132,7 @@ export default class StreamReporter {
 
   // Synchronous on purpose: Playwright does not await onTestEnd, and the
   // marker must only appear once every file is in place.
-  write (test, result) {
+  write(test, result) {
     const name = attemptName({
       prefix: this.prefix,
       project: test.parent?.project?.()?.name,
@@ -155,7 +151,10 @@ export default class StreamReporter {
       else writeFileSync(path.join(dir, file), attachment.body)
       attachments.push({name: attachment.name, contentType: attachment.contentType, file})
     }
-    writeFileSync(path.join(dir, 'result.json'), JSON.stringify(resultJson(test, result, attachments), null, 2))
+    writeFileSync(
+      path.join(dir, 'result.json'),
+      JSON.stringify(resultJson(test, result, attachments), null, 2)
+    )
     writeFileSync(path.join(this.dir, `.${name}.ready`), '')
     renameSync(path.join(this.dir, `.${name}.ready`), path.join(this.dir, `${name}.ready`))
     return name

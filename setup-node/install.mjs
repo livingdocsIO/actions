@@ -1,15 +1,16 @@
-// Resolves a version spec against the Node.js release index and installs that
-// build, taking it from the host's node cache when it is there.
-//
-// The host cache (github-actions-self-hosted host/bin/gha-node-cache.sh) is
-// mounted read-only and owned by a uid no container maps, so no job can alter a
-// build another job will run. It also carries the release indexes, refreshed by
-// the host every hour, so resolving a version costs no request. Nothing here
-// writes to a cache that outlives the job: a build missing from the host cache
-// is downloaded, checked against SHASUMS256.txt, and unpacked into RUNNER_TEMP.
+// Takes builds from the host's read-only node cache, else downloads and verifies
+// them into RUNNER_TEMP. Never writes to a cache that outlives the job.
 import {spawnSync} from 'node:child_process'
 import {createHash} from 'node:crypto'
-import {existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync} from 'node:fs'
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync
+} from 'node:fs'
 import {basename, join} from 'node:path'
 
 export const OFFICIAL = 'https://nodejs.org/dist'
@@ -21,9 +22,8 @@ export class SetupError extends Error {}
 
 const baseOf = (variant) => (variant === PC_VARIANT ? UNOFFICIAL : OFFICIAL)
 
-// In package.json the node entry of devEngines.runtime, volta.node or
-// engines.node, in .tool-versions the nodejs line, in any other file, e.g.
-// .nvmrc or .node-version, the first line that is not a comment.
+// package.json: devEngines.runtime, volta.node, engines.node. .tool-versions: the
+// nodejs line. Other files: the first line that is not a comment.
 export function versionFromFile(name, content) {
   let found
   if (name.endsWith('.json')) {
@@ -34,12 +34,18 @@ export function versionFromFile(name, content) {
     const fields = content.split('\n').map((l) => l.trim().split(/\s+/))
     found = fields.find(([tool]) => tool === 'nodejs' || tool === 'node')?.[1]
   } else {
-    found = content.split('\n').map((l) => l.replace(/#.*/, '').trim()).find(Boolean)
+    found = content
+      .split('\n')
+      .map((l) => l.replace(/#.*/, '').trim())
+      .find(Boolean)
   }
 
-  found = String(found ?? '').replace(/\.x$/, '').replace(/\.\*$/, '')
+  found = String(found ?? '')
+    .replace(/\.x$/, '')
+    .replace(/\.\*$/, '')
   if (found.startsWith('^')) found = found.slice(1).split('.')[0]
-  else if (found.startsWith('~')) found = found.slice(1).match(/^v?\d+(\.\d+)?/)?.[0] ?? found.slice(1)
+  else if (found.startsWith('~'))
+    found = found.slice(1).match(/^v?\d+(\.\d+)?/)?.[0] ?? found.slice(1)
   else if (found.startsWith('=')) found = found.slice(1)
   if (!found || /[\s<>|]/.test(found)) {
     throw new SetupError(`${name} names no single version ('${found}'), write e.g. 24 or ^24.1`)
@@ -47,11 +53,7 @@ export function versionFromFile(name, content) {
   return found
 }
 
-// `lts` is the newest LTS line, `lts-1` the one before it, and so on. A `-pc`
-// suffix, as in `24-pc` or `lts-1-pc`, resolves against the pointer-compression
-// builds alone. Without a version the newest LTS is taken, as its
-// pointer-compression build on x64 when unofficial-builds has that exact
-// version. Case does not matter.
+// `lts-1` is the LTS line before the newest. `-pc` selects pointer-compression builds.
 export function parseSpec(nodeVersion) {
   let spec = (nodeVersion ?? '').toLowerCase().replace(/^v/, '')
   let pointerCompression = spec ? 'false' : 'auto'
@@ -72,9 +74,7 @@ export function runnerArch(os = 'Linux', arch = 'X64') {
 
 const major = (entry) => Number(entry.version.slice(1).split('.')[0])
 
-// `lts-N` is the major of the N-th newest LTS line in the official index, so
-// `lts-1` and `lts-1-pc` name the same line whatever the pointer-compression
-// builds cover.
+// From the official index, so `lts-1` and `lts-1-pc` name the same line.
 export function ltsMajor(index, n) {
   const majors = [...new Set(index.filter((e) => e.lts !== false).map(major))].sort((a, b) => b - a)
   return majors[n]
@@ -95,7 +95,8 @@ export function resolve(index, variant, spec) {
 export const hasBuild = (index, variant, version) =>
   index.some((e) => e.version === `v${version}` && e.files.includes(`linux-${variant}`))
 
-const released = (index, version) => Date.parse(index.find((e) => e.version === `v${version}`)?.date)
+const released = (index, version) =>
+  Date.parse(index.find((e) => e.version === `v${version}`)?.date)
 
 async function download(url, timeout) {
   let error
@@ -136,7 +137,8 @@ function indexLoader(trusted, temp) {
 export async function selectBuild({nodeVersion, arch, trusted, temp}) {
   let {spec, pointerCompression} = parseSpec(nodeVersion)
   if (arch !== 'x64') {
-    if (pointerCompression === 'true') throw new SetupError('the pointer-compression build exists for x64 only')
+    if (pointerCompression === 'true')
+      throw new SetupError('the pointer-compression build exists for x64 only')
     pointerCompression = 'false'
   }
   const indexOf = indexLoader(trusted, temp)
@@ -182,7 +184,10 @@ async function downloadBuild({version, variant, dir, temp}) {
   const file = `node-v${version}-linux-${variant}.tar.gz`
   const tarball = await download(`${base}/${file}`, 300000)
   const sums = (await download(`${base}/SHASUMS256.txt`, 30000)).toString()
-  const expected = sums.split('\n').find((l) => l.endsWith(`  ${file}`))?.split(' ')[0]
+  const expected = sums
+    .split('\n')
+    .find((l) => l.endsWith(`  ${file}`))
+    ?.split(' ')[0]
   if (!expected || createHash('sha256').update(tarball).digest('hex') !== expected) {
     throw new SetupError(`checksum mismatch for ${file}`)
   }
@@ -191,7 +196,9 @@ async function downloadBuild({version, variant, dir, temp}) {
   try {
     writeFileSync(join(tmp, file), tarball)
     mkdirSync(dir, {recursive: true})
-    const tar = spawnSync('tar', ['-xzf', join(tmp, file), '-C', dir, '--strip-components=1'], {stdio: 'inherit'})
+    const tar = spawnSync('tar', ['-xzf', join(tmp, file), '-C', dir, '--strip-components=1'], {
+      stdio: 'inherit'
+    })
     if (tar.status !== 0) throw new SetupError(`could not unpack ${file}`)
   } finally {
     rmSync(tmp, {recursive: true, force: true})
@@ -204,14 +211,14 @@ export async function readVersionFile(nodeVersionFile, workspace) {
   return versionFromFile(basename(file), readFileSync(file, 'utf8'))
 }
 
-// Returns the installed build: its bin directory, version and whether it uses
-// pointer compression.
 export async function install({nodeVersion, nodeVersionFile, env = process.env}) {
   if (!nodeVersion && nodeVersionFile) {
     nodeVersion = await readVersionFile(nodeVersionFile, env.GITHUB_WORKSPACE || '.')
     console.log(`node-version '${nodeVersion}' from ${nodeVersionFile}`)
   } else if (nodeVersion && nodeVersionFile) {
-    console.log('::warning::setup-node: node-version and node-version-file are both set, node-version wins')
+    console.log(
+      '::warning::setup-node: node-version and node-version-file are both set, node-version wins'
+    )
   }
 
   const trusted = env.NODE_CACHE_DIR || '/opt/gha/node-cache'
@@ -230,9 +237,7 @@ export async function install({nodeVersion, nodeVersionFile, env = process.env})
   return {bin: join(dir, 'bin'), version: `v${version}`, pointerCompression: variant === PC_VARIANT}
 }
 
-// A global npmrc rather than NPM_CONFIG_* variables, which would outrank the
-// repository's own .npmrc. From here, a project or user .npmrc, a variable or a
-// flag each still override these. Returns undefined when the job has its own.
+// A global npmrc, so the repository's .npmrc, variables and flags still override it.
 export function writeNpmrc(env = process.env) {
   if (env.NPM_CONFIG_GLOBALCONFIG || env.npm_config_globalconfig) return
   const npmrc = join(env.RUNNER_TEMP, 'setup-node.npmrc')

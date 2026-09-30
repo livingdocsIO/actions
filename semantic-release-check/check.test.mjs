@@ -49,20 +49,33 @@ test('nextVersion bumps the last release', () => {
 })
 
 test('verdict names the next version outside a release branch', async () => {
-  const result = await verdict({analyze, baseRef: 'main', lastVersion: '34.3.2', messages: ['feat: x', 'fix: y']})
+  const result = await verdict({
+    analyze,
+    baseRef: 'main',
+    lastVersion: '34.3.2',
+    messages: ['feat: x', 'fix: y']
+  })
   assert.equal(result.conclusion, 'success')
   assert.equal(result.title, 'v34.4.0 (minor release)')
   assert.equal(result.version, 'v34.4.0')
   assert.match(result.summary, /2 commit\(s\) since `v34.3.2` make a `minor` release: `v34.4.0`/)
 
-  const none = await verdict({analyze, baseRef: 'main', lastVersion: '34.3.2', messages: ['chore: x']})
+  const none = await verdict({
+    analyze,
+    baseRef: 'main',
+    lastVersion: '34.3.2',
+    messages: ['chore: x']
+  })
   assert.equal(none.title, 'no release')
   assert.equal(none.version, '')
 })
 
 test('verdict allows only a patch release or none on a release branch', async () => {
   const base = {analyze, baseRef: 'release-2026-09', lastVersion: '34.2.4'}
-  assert.equal((await verdict({...base, messages: ['fix: a', 'chore: b']})).title, 'v34.2.5 (patch release)')
+  assert.equal(
+    (await verdict({...base, messages: ['fix: a', 'chore: b']})).title,
+    'v34.2.5 (patch release)'
+  )
   assert.equal((await verdict({...base, messages: ['chore: a', 'docs: b']})).conclusion, 'success')
 
   const result = await verdict({...base, messages: ['fix: a', 'feat(x): b\n\nbody']})

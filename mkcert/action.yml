@@ -1,44 +1,35 @@
 name: mkcert
 # The runner evaluates expressions in a description too; examples here never carry the braces.
 description: >
-  Writes a throwaway CA with a server and a client certificate for one or
-  more space-separated domains, using the runner's openssl, so a TLS-only
-  datastore can be tested. Files are named after the first domain, e.g.
-  redis.ca.cert, redis.cert, redis.key, redis.client.cert and
-  redis.client.key, and are readable by any user, so a container running as
-  its own user can mount them. The CA key is discarded, and the certificates
-  expire after 30 days.
-
-  Mount `directory` into the containers that need the files, e.g. as
-  steps.<id>.outputs.directory in an expression, followed by :/certs:ro in
-  the container action's `volumes`.
+  Creates a throwaway CA with a server and a client certificate, to test TLS.
+  The certificates expire after 30 days.
 
 inputs:
   domain:
-    description: Space-separated names or IP addresses the certificates cover; the first is the prefix of every file name
+    description: Names or IPs, space-separated; the first is used as file name prefix
     default: localhost
   destination:
-    description: Directory the files are written to, relative to the workspace
+    description: Output directory, relative to the workspace
     default: ./certs
 
 outputs:
   directory:
-    description: Absolute path of the directory holding the files
+    description: Path of the output directory
     value: ${{ steps.mkcert.outputs.directory }}
   ca:
-    description: Absolute path of the CA certificate
+    description: Path of the CA certificate
     value: ${{ steps.mkcert.outputs.ca }}
   cert:
-    description: Absolute path of the server certificate
+    description: Path of the server certificate
     value: ${{ steps.mkcert.outputs.cert }}
   key:
-    description: Absolute path of the server key
+    description: Path of the server key
     value: ${{ steps.mkcert.outputs.key }}
   client-cert:
-    description: Absolute path of the client certificate
+    description: Path of the client certificate
     value: ${{ steps.mkcert.outputs.client-cert }}
   client-key:
-    description: Absolute path of the client key
+    description: Path of the client key
     value: ${{ steps.mkcert.outputs.client-key }}
 
 runs:

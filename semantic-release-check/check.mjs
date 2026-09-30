@@ -3,8 +3,7 @@ import {appendFileSync} from 'node:fs'
 import {join} from 'node:path'
 import {fileURLToPath, pathToFileURL} from 'node:url'
 
-// Mirrors the plugin-whitelist of @livingdocs/semantic-release-presets:
-// release branches only take an initial or a patch release.
+// Mirrors plugin-whitelist: release branches only take an initial or a patch release.
 const ALLOWED = [null, 'patch']
 
 const RELEASE_BRANCH_PATTERNS = [
@@ -14,8 +13,7 @@ const RELEASE_BRANCH_PATTERNS = [
   /^release-v?[0-9]{1,3}\.[0-9]{1,3}\.x$/i // release-v45.2.x
 ]
 
-// Wider than what releases: every type the angular preset knows, plus the
-// `feature` alias our history still uses.
+// Every angular type, plus the `feature` alias our history still uses.
 export const CONVENTIONAL_TYPES = [
   'feat',
   'feature',
@@ -68,8 +66,7 @@ export function nextVersion(last, release) {
 }
 
 // Like semantic-release: the last release is the highest version tag merged
-// into the base branch, and the next one is made of every commit since then
-// that the pull request's merge commit would bring along.
+// into the base branch.
 export function readHistory({cwd, baseRef, tagPrefix}) {
   const git = (...args) => execFileSync('git', args, {cwd, encoding: 'utf8'})
   const version = new RegExp(
@@ -90,8 +87,7 @@ export function readHistory({cwd, baseRef, tagPrefix}) {
   }
 }
 
-// Only the pull request's own commits: what is already on the base branch is
-// not the author's to fix.
+// Only the pull request's own commits: the base branch is not the author's to fix.
 export function checkConventional(result, {pullRequestMessages, mode = 'enforce'}) {
   const invalid = pullRequestMessages.filter((m) => !isConventional(m))
   if (!invalid.length) return {...result, invalid}

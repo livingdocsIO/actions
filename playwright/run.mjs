@@ -19,9 +19,7 @@ export const reporterPath = fileURLToPath(new URL('./reporter.mjs', import.meta.
 export const containerOutbox = '/playwright-outbox'
 export const containerReporter = '/playwright-reporter.mjs'
 
-// Credentials of the runner and the action, which test code must never see:
-// the runtime token writes artifacts and caches, the id-token variables mint
-// OIDC tokens, and inputs may carry secrets meant for the container only.
+// Test code must never see the runner's credentials or the action's inputs.
 export function childEnv(env) {
   const clean = {}
   for (const [key, value] of Object.entries(env)) {
@@ -79,8 +77,6 @@ export function config(env = process.env) {
   }
 }
 
-// GitHub's artifact page downloads the zip; the viewer opens its trace for
-// signed-in users.
 export function artifactLinks(cfg, id) {
   return {
     download: `${cfg.runUrl}/artifacts/${id}`,
@@ -100,8 +96,6 @@ export function playwrightVersion(cwd, env) {
   return match[1]
 }
 
-// Browsers live in the runner's tool cache, one directory per Playwright
-// version, so they are downloaded once per runner and version.
 export function installBrowsers(cfg, env, log = console.log) {
   if (!cfg.browsers) return null
   const version = playwrightVersion(cfg.workingDirectory, env)
@@ -162,8 +156,7 @@ export function containerCommand(cfg, env, networks = []) {
     .filter(Boolean)
     .join('\n')
   const run = buildRun(inputs, cfg.workspace)
-  // docker reads the values of --env KEY from its own environment, which is
-  // the runner's minus its credentials plus exactly the configured variables.
+  // docker reads --env KEY values from its own environment.
   return {command: 'docker', args: run.args, options: {env: {...childEnv(env), ...run.env}}}
 }
 
@@ -238,8 +231,7 @@ export class Outbox {
     }
   }
 
-  // The reporter waits for this file in onEnd and shows the link in
-  // Playwright's own failure output; an empty one means there is none.
+  // An empty answer means there is no link.
   answer(name, link) {
     const file = path.join(this.cfg.outbox, `${name}.link`)
     writeFileSync(`${file}.tmp`, link, {mode: 0o644})

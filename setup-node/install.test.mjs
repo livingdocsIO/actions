@@ -3,7 +3,15 @@ import {mkdirSync, mkdtempSync, writeFileSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {test} from 'node:test'
-import {install, ltsMajor, parseSpec, PC_VARIANT, resolve, selectBuild, versionFromFile} from './install.mjs'
+import {
+  install,
+  ltsMajor,
+  parseSpec,
+  PC_VARIANT,
+  resolve,
+  selectBuild,
+  versionFromFile
+} from './install.mjs'
 
 const official = [
   {version: 'v26.1.0', date: '2026-09-01', lts: false, files: ['linux-x64', 'linux-arm64']},
@@ -29,11 +37,20 @@ test('versionFromFile reads .nvmrc, .tool-versions and package.json', () => {
   assert.equal(versionFromFile('.nvmrc', '# pinned\n\n  v24.1 # comment\n22\n'), 'v24.1')
   assert.equal(versionFromFile('.tool-versions', 'python 3.13\nnodejs 24.21.0\n'), '24.21.0')
   assert.equal(versionFromFile('package.json', '{"engines":{"node":"^24.1.0"}}'), '24')
-  assert.equal(versionFromFile('package.json', '{"volta":{"node":"22.x"},"engines":{"node":"20"}}'), '22')
-  const devEngines = {devEngines: {runtime: [{name: 'bun'}, {name: 'node', version: '~24.1.2'}]}, volta: {node: '20'}}
+  assert.equal(
+    versionFromFile('package.json', '{"volta":{"node":"22.x"},"engines":{"node":"20"}}'),
+    '22'
+  )
+  const devEngines = {
+    devEngines: {runtime: [{name: 'bun'}, {name: 'node', version: '~24.1.2'}]},
+    volta: {node: '20'}
+  }
   assert.equal(versionFromFile('package.json', JSON.stringify(devEngines)), '24.1')
   assert.equal(versionFromFile('.node-version', '=24.21.0'), '24.21.0')
-  assert.throws(() => versionFromFile('package.json', '{"engines":{"node":">=20"}}'), /names no single version/)
+  assert.throws(
+    () => versionFromFile('package.json', '{"engines":{"node":">=20"}}'),
+    /names no single version/
+  )
   assert.throws(() => versionFromFile('.nvmrc', '# nothing\n'), /names no single version/)
 })
 
@@ -60,12 +77,30 @@ test('ltsMajor and resolve pick the newest match', () => {
 test('selectBuild prefers pointer compression only for the default', async () => {
   const trusted = cache()
   const opts = {arch: 'x64', trusted, temp: trusted}
-  assert.deepEqual(await selectBuild({...opts, nodeVersion: ''}), {version: '24.21.0', variant: PC_VARIANT})
-  assert.deepEqual(await selectBuild({...opts, nodeVersion: 'lts'}), {version: '24.21.0', variant: 'x64'})
-  assert.deepEqual(await selectBuild({...opts, nodeVersion: 'lts-1'}), {version: '22.30.0', variant: 'x64'})
-  assert.deepEqual(await selectBuild({...opts, nodeVersion: '24-pc'}), {version: '24.21.0', variant: PC_VARIANT})
-  assert.deepEqual(await selectBuild({...opts, arch: 'arm64', nodeVersion: ''}), {version: '24.21.0', variant: 'arm64'})
-  await assert.rejects(selectBuild({...opts, nodeVersion: 'lts-1-pc'}), /is 22.1.0, \d+ days behind 22.30.0/)
+  assert.deepEqual(await selectBuild({...opts, nodeVersion: ''}), {
+    version: '24.21.0',
+    variant: PC_VARIANT
+  })
+  assert.deepEqual(await selectBuild({...opts, nodeVersion: 'lts'}), {
+    version: '24.21.0',
+    variant: 'x64'
+  })
+  assert.deepEqual(await selectBuild({...opts, nodeVersion: 'lts-1'}), {
+    version: '22.30.0',
+    variant: 'x64'
+  })
+  assert.deepEqual(await selectBuild({...opts, nodeVersion: '24-pc'}), {
+    version: '24.21.0',
+    variant: PC_VARIANT
+  })
+  assert.deepEqual(await selectBuild({...opts, arch: 'arm64', nodeVersion: ''}), {
+    version: '24.21.0',
+    variant: 'arm64'
+  })
+  await assert.rejects(
+    selectBuild({...opts, nodeVersion: 'lts-1-pc'}),
+    /is 22.1.0, \d+ days behind 22.30.0/
+  )
   await assert.rejects(selectBuild({...opts, nodeVersion: 'lts-5'}), /there is no LTS line 'lts-5'/)
   await assert.rejects(selectBuild({...opts, nodeVersion: '19'}), /no linux-x64 build matches '19'/)
   await assert.rejects(selectBuild({...opts, arch: 'arm64', nodeVersion: '24-pc'}), /x64 only/)
@@ -80,5 +115,8 @@ test('install takes a complete build from the host cache', async () => {
   const env = {NODE_CACHE_DIR: trusted, RUNNER_TEMP: trusted, GITHUB_WORKSPACE: trusted}
   const node = await install({nodeVersion: '', nodeVersionFile: '.nvmrc', env})
   assert.deepEqual(node, {bin: join(dir, 'bin'), version: 'v24.21.0', pointerCompression: false})
-  await assert.rejects(install({nodeVersionFile: 'missing', env}), /node-version-file missing does not exist/)
+  await assert.rejects(
+    install({nodeVersionFile: 'missing', env}),
+    /node-version-file missing does not exist/
+  )
 })

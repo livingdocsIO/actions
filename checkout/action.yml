@@ -1,76 +1,45 @@
 name: Checkout
 description: >
-  actions/checkout with the defaults our self-hosted runners want.
-
-  The runner seeds every workspace with the full history from the host's git
-  mirror before the first step. Upstream's `fetch-depth: 1` then turns that
-  seeded clone shallow again, so full history and tags are the default here:
-  with the seed in place they cost only the delta from GitHub.
-
-  Credentials are not persisted by default. A step that pushes sets
-  `persist-credentials: true`; everything else, including the dependency
-  installs that follow, finds no token in the workspace's git config.
-
-  Another repository of the same owner, with no `token` of its own, comes from
-  the clone our runners make before the first step (github-actions-self-hosted
-  runner/gha-authorize.sh): full history, every branch, no credentials. It is
-  moved to `path` and the branch checked out; fetch-depth, fetch-tags,
-  submodules and lfs do not apply. The runner clones it only when the
-  `repository:` is written literally, the job runs for a push, a dispatch or a
-  pull request from a branch of this repository, and the
-  job's actor can read it; its "Set up runner" log says why when it did not.
-  `path` may be absolute here, under runner.temp say: a checkout nested in the
-  workspace finds the workspace's .mocharc, .babelrc and the like by walking
-  up, and a test run of the other repository picks them up as its own.
-
-  `ref-preference` lists branches one per line, the first that exists wins: the
-  branch being built, then the release branch, then main, say. Commas do not
-  separate, as a branch name may contain one. Empty lines and repeats are
-  skipped, so an expression that evaluates to nothing, or to a branch already
-  listed, is harmless.
+  actions/checkout for our self-hosted runners. It fetches all history and tags,
+  and does not keep credentials unless `persist-credentials` is true.
 
 inputs:
   repository:
-    description: Repository to check out, owner/name
+    description: Repository as owner/name
     default: ${{ github.repository }}
   ref:
-    description: Branch, tag or SHA; empty checks out the commit that triggered the run
+    description: Branch, tag or SHA; empty uses the commit that started the run
     default: ''
   ref-preference:
-    description: Branches to try in order when `ref` is empty, one per line
+    description: Branches to try when `ref` is empty, one per line. The first that exists wins.
     default: ''
   permissions:
     description: >
-      Permissions the job needs on this repository when it is another one of
-      the same owner, one per line, e.g. `contents: write`. The runner mints a
-      token for exactly this repository before the first step (same rules as
-      livingdocsIO/actions/token) and this action persists it in the clone, so
-      `git push` works. Empty: a read-only clone with no credentials.
+      For another repository of the same owner: permissions, one per line, e.g.
+      `contents: write`. The token is kept in the clone so `git push` works.
     default: ''
   required:
     description: >
-      With permissions set: false keeps the read-only clone when the runner
-      minted no token, with `granted` false, instead of failing; guard the
-      push with `if: steps.<id>.outputs.granted == 'true'`. That is every
-      pull request.
+      false: do not fail when no token was created, set `granted` to false
+      instead
     default: 'true'
   clean:
-    description: Run git clean and git reset before fetching; a seeded workspace needs neither
+    description: Run git clean and git reset before fetching
     default: 'false'
   token:
     description: Token used to fetch
     default: ${{ github.token }}
   path:
-    description: Directory under GITHUB_WORKSPACE to check out into; absolute for the runner's clone of another repository
+    description: Directory to check out into
     default: ''
   fetch-depth:
-    description: Commits to fetch, 0 for all history
+    description: Commits to fetch, 0 for all
     default: '0'
   fetch-tags:
     description: Fetch tags even when fetch-depth is not 0
     default: 'true'
   persist-credentials:
-    description: Leave the token in the local git config for later steps
+    description: Keep the token in the git config for later steps
     default: 'false'
   submodules:
     description: true, false or recursive
@@ -81,10 +50,10 @@ inputs:
 
 outputs:
   ref:
-    description: The ref checked out, as picked from ref-preference or given
+    description: The ref that was checked out
     value: ${{ steps.resolve.outputs.ref }}
   granted:
-    description: true when the runner minted the token `permissions` asked for
+    description: true when a token for `permissions` was created
     value: ${{ steps.resolve.outputs.granted }}
 
 runs:

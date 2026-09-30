@@ -22,9 +22,8 @@ const fail = (message) => {
   process.exit(1)
 }
 
-// Nothing spawned from here gets the inputs, the runner's own credentials or
-// a NODE_OPTIONS an earlier step set. The id-token request variables stay, npm
-// trusted publishing needs them.
+// Children get no inputs, runner credentials or NODE_OPTIONS. The id-token
+// variables stay for npm trusted publishing.
 const STRIPPED = [
   'ACTIONS_RUNTIME_TOKEN',
   'ACTIONS_RUNTIME_URL',
@@ -90,8 +89,7 @@ if (!nodeVersion && jobCanRelease()) {
   try {
     const node = await install({nodeVersion, env: {...process.env, RUNNER_TEMP: temp}})
     env.PATH = `${node.bin}${delimiter}${env.PATH}`
-    // No npmrc of its own when the job already has a global one, e.g. from its
-    // own setup-node step. That one is inherited and stays in effect.
+    // A global npmrc the job already has, e.g. from setup-node, stays in effect.
     const npmrc = writeNpmrc({...process.env, RUNNER_TEMP: temp})
     if (npmrc) env.NPM_CONFIG_GLOBALCONFIG = npmrc
   } catch (err) {
@@ -132,18 +130,14 @@ env.GH_TOKEN = githubToken({
   stateDir: process.env.GHA_JOB_STATE_DIR || join(homedir(), '.gha'),
   repository: process.env.GITHUB_REPOSITORY
 })
-// semantic-release puts these into the URL of each push only, never into the
-// git config, so the checkout keeps no credentials.
+// semantic-release only puts these into push URLs, never the git config.
 env.GIT_CREDENTIALS = `x-access-token:${env.GH_TOKEN}`
-// No lifecycle script of the package runs next to the tokens during npm
-// version, pack or publish; plugins/prepack.cjs runs prepack alone, without
-// them. The variable outranks any .npmrc.
+// No lifecycle script runs next to the tokens; plugins/prepack.cjs runs prepack without them.
 env.npm_config_ignore_scripts = 'true'
 
 if (preset) args.unshift('--extends', join(dir, 'presets', `${preset}.cjs`))
 
-// The action's own node, never a `node` an earlier step put on PATH: this
-// process holds the release App token. npm and git still come from PATH.
+// The action's own node, never one from PATH: this process holds the release token.
 const bin = join(dir, 'node_modules/semantic-release/bin/semantic-release.js')
 const release = run(process.execPath, [bin, ...args], {cwd, stdio: 'inherit'})
 if (release.error) fail(release.error.message)

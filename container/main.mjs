@@ -2,7 +2,17 @@ import {spawnSync} from 'node:child_process'
 import {appendFileSync} from 'node:fs'
 import {buildRun, input, pickJobNetwork, serviceEntry} from './args.mjs'
 
-const names = ['image', 'name', 'network', 'ports', 'volumes', 'env', 'options', 'command', 'detach']
+const names = [
+  'image',
+  'name',
+  'network',
+  'ports',
+  'volumes',
+  'env',
+  'options',
+  'command',
+  'detach'
+]
 const inputs = Object.fromEntries(names.map((n) => [n, input(n)]))
 
 let run
@@ -40,7 +50,11 @@ if (run.detach) {
   const id = result.stdout.trim()
   console.log(`container: started ${id.slice(0, 12)}`)
   appendFileSync(process.env.GITHUB_STATE, `id=${id}\n`)
-  const inspect = spawnSync('docker', ['inspect', '--format', '{{json .NetworkSettings.Ports}}', id], {encoding: 'utf8'})
+  const inspect = spawnSync(
+    'docker',
+    ['inspect', '--format', '{{json .NetworkSettings.Ports}}', id],
+    {encoding: 'utf8'}
+  )
   const ports = inspect.status === 0 ? JSON.parse(inspect.stdout) : {}
   const services = serviceEntry(run.name, id, inputs.network, ports)
   appendFileSync(process.env.GITHUB_OUTPUT, `id=${id}\nservices=${JSON.stringify(services)}\n`)

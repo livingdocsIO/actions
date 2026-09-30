@@ -1,98 +1,55 @@
 name: Playwright
 description: >
-  Runs Playwright tests, on the runner or in a container, and uploads every
-  failed attempt as its own zipped artifact while the tests still run: the
-  trace, video, screenshots and a result.json with the full error, in the shape
-  of Playwright's JSON reporter. Each upload is logged with a link, and the job
-  summary lists them per test. The step fails with the tests' exit code.
-
-  A reporter that ships with the action writes each failed attempt into an
-  outbox the action watches. Add it to playwright.config, where it stays
-  inactive outside this action. Listed first, it waits for the uploads when
-  the tests end, so that the list reporter prints each link below the trace:
-
-    reporter: [
-      ...(process.env.PLAYWRIGHT_STREAM_REPORTER ? [[process.env.PLAYWRIGHT_STREAM_REPORTER]] : []),
-      ['list']
-    ]
-
-  On the runner, `run` is a command for bash. `browsers` are installed into the
-  runner's tool cache once per Playwright version and runner, and found there
-  through PLAYWRIGHT_BROWSERS_PATH:
-
-    - uses: livingdocsIO/actions/playwright@<sha>
-      with:
-        run: npx playwright test --shard=1/3
-
-  In a container, `image`, `name`, `network`, `volumes`, `env`, `options` and
-  `command` work as in the container action, run to completion. The image
-  brings the browsers; the action mounts the outbox and the reporter itself:
-
-    - uses: livingdocsIO/actions/playwright@<sha>
-      with:
-        image: my-app-playwright:latest
-        env: |
-          WORKERS=2
-        command: npm run test:ci -- --shard=1/3
-
-  The tests never see the runner's credentials: the command runs without
-  ACTIONS_RUNTIME_TOKEN, the id-token request variables and the action's
-  inputs, and a container only receives the variables in `env`. Uploads use
-  the runtime token from the action itself, so no permissions are needed.
-
-  Artifact names are unique per workflow run, across all its jobs, and every
-  attempt is named after its project, test, test id and retry. A matrix that
-  runs the same tests twice, e.g. per Node version, needs a `prefix` each; a
-  re-run of the workflow adds `attempt<N>` by itself.
+  Runs Playwright tests and uploads each failed test as a zip artifact while the
+  tests run. Add process.env.PLAYWRIGHT_STREAM_REPORTER as the first reporter in
+  playwright.config. Set `run` to test on the runner or `image` to test in a
+  container.
 
 inputs:
   run:
-    description: Command to run on the runner with bash; set this or `image`
+    description: Command to run on the runner; set this or `image`
     default: ''
   working-directory:
-    description: Directory of `run`, relative to the workspace
+    description: Directory for `run`
     default: .
   shell:
-    description: Shell for `run`; bash runs it with -eo pipefail
+    description: Shell for `run`
     default: bash
   browsers:
-    description: Browsers to install into the tool cache for `run`, empty for none
+    description: Browsers to install for `run`, empty for none
     default: chromium
   image:
     description: Image to run the tests in; set this or `run`
     default: ''
   name:
-    description: Network alias of the container on the job network
+    description: Container hostname on the job network
     default: playwright
   network:
-    description: Docker network to join, the job's own network if empty
+    description: Docker network to join; defaults to the job network
     default: ''
   volumes:
     description: Mounts as host:container[:options], one per line
     default: ''
   env:
-    description: Environment variables for the container as KEY=VALUE, one per line
+    description: Environment variables for the container, KEY=VALUE per line
     default: ''
   options:
-    description: Further `docker run` options, split like a shell would
+    description: More `docker run` options
     default: ''
   command:
-    description: Command and arguments passed to the image, split like a shell would
+    description: Command and arguments for the image
     default: ''
   prefix:
-    description: Put in front of every artifact name
+    description: Prefix for artifact names, e.g. per matrix entry
     default: ''
   viewer-url:
-    description: >
-      Base URL of an Artifact Viewer instance, which opens the traces of an
-      artifact; logged links go there, and the summary links it next to
-      GitHub's download. Empty to link only the download
+    description: Trace viewer URL for the links; empty links only the download
     default: https://playwright.livingdocs.io
   title:
-    description: Heading of the table in the job summary
+    description: Title of the job summary table
     default: Playwright failures
   retention-days:
-    description: Days to keep the artifacts, 0 for the repository's default
+    description: Days to keep artifacts, 0 for the repository default
     default: '0'
 
 runs:

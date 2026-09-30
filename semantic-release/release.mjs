@@ -32,12 +32,10 @@ const CONFIG_FILES = [
   ...['.js', '.ts', '.cjs', '.mjs'].map((ext) => `release.config${ext}`)
 ]
 
-// The config files semantic-release would read besides package.json `release`.
 export const configFiles = (cwd) => CONFIG_FILES.filter((file) => existsSync(join(cwd, file)))
 
-// @semantic-release/npm runs npm with execa's preferLocal, which puts every
-// node_modules/.bin from cwd up to / before PATH, so an npm or node there
-// publishes instead of the one this action chose.
+// @semantic-release/npm prefers every node_modules/.bin up to /, so a local npm or
+// node there would publish instead of ours.
 export function localBins(cwd) {
   const found = []
   for (let dir = cwd; ; dir = dirname(dir)) {
@@ -69,8 +67,7 @@ const USE_PRESET =
   `  ${OWN}github             GitHub release\n` +
   `and "npmPublish": false to skip the npm publish`
 
-// What package.json release may hold, and what to write instead. Anything else
-// could load code, from the repository or a package the action does not pin.
+// The only keys release may set; any other could load code the action does not pin.
 const KEYS = {
   extends: (v) =>
     typeof v === 'string' && v.startsWith(OWN) && PRESETS.includes(v.slice(OWN.length))
@@ -89,8 +86,6 @@ function problem(key, value) {
   return `is not supported, remove it; release may set ${Object.keys(KEYS).join(', ')}`
 }
 
-// Returns the preset to extend, when package.json release extends none itself,
-// and warnings; throws with every problem in release.
 export function releasePlan(release, preset) {
   if (preset && !PRESETS.includes(preset)) throw new Error(`unknown preset '${preset}'`)
   if (
@@ -121,10 +116,8 @@ export function releasePlan(release, preset) {
   return {preset, warnings: []}
 }
 
-// On main and release-* the runner mints the livingdocs-ci-runner App token for
-// a job that has contents: write, at tokens/github/<repository name>; app-token
-// is where runners before gha-authorize.sh parked it. A tag pushed with it
-// triggers the tag workflows, which one pushed with the job token would not.
+// A tag pushed with the runner's App token triggers the tag workflows, one pushed
+// with the job token would not. app-token is where older runners put it.
 export function githubToken({token, jobToken, stateDir, repository}) {
   if (token) return token
   const files = [

@@ -1,64 +1,23 @@
 name: Setup Node
 description: >
-  Puts Node.js on PATH and sets our npm defaults for the rest of the job.
-
-  A version is resolved against the Node.js release index: `24` is the newest
-  24.x, `lts` or `lts/*` the newest LTS, `lts-1` the LTS line before it (22
-  while 24 is the newest), `lts-2` the one before that, `lts/krypton` the
-  newest of that line, `latest` the newest release. A `-pc` suffix, as in
-  `24-pc` or `lts-1-pc`, selects the linux-x64 build with V8 pointer
-  compression from unofficial-builds.nodejs.org instead, the newest one
-  matching. Case does not matter, and a leading `v` is optional.
-
-  Without `node-version` it takes the newest LTS release, and on x64 its
-  pointer-compression build when unofficial-builds has exactly that version.
-  Pointer compression roughly halves the V8 heap, but limits each heap to 4 GB,
-  and addons that use the V8 API directly instead of N-API have to be compiled
-  against it. Name a version, e.g. `lts`, to get the regular build.
-
-  On our self-hosted runners the build and the index come from the host's node
-  cache, which the host refreshes every hour and mounts read-only, so resolving
-  and installing cost no request and no job can alter a build that a later job
-  runs. Anywhere else, or for a version the host does not keep, the build is
-  downloaded, checked against SHASUMS256.txt and unpacked into RUNNER_TEMP. The
-  runner's tool cache is deliberately never used: it outlives the job and is
-  writable by it. actions/setup-node is not involved, so there is no post step.
-
-  The npm defaults go into a global npmrc in RUNNER_TEMP, named by
-  NPM_CONFIG_GLOBALCONFIG: loglevel=warn, matching our node images, and no
-  audit, fund or update-notifier requests during installs. Being the global
-  config, the repository's .npmrc, an npm_config_* variable or a flag each
-  override them. A job that sets NPM_CONFIG_GLOBALCONFIG itself keeps its own.
-
-  When the workspace has a package.json, it is the `package-json` output, for
-  expressions like fromJSON(steps.node.outputs.package-json).release.branches[0].name,
-  and the job gets npm_package_json, npm_package_name and npm_package_version,
-  the variables `npm run` sets.
-
-  Linux only. Requires tar.
+  Installs Node.js and sets our npm defaults. Defaults to the newest LTS, with
+  pointer compression on x64. Linux only.
 
 inputs:
   node-version:
-    description: >
-      Version spec, e.g. 24, 24.21, lts, lts-1, lts/krypton or latest, with a -pc suffix
-      for the pointer-compression build; empty takes the newest LTS, with pointer
-      compression on x64 where available
+    description: Version, e.g. 24, lts, lts-1 or latest. Add -pc for pointer compression.
     default: ''
   node-version-file:
-    description: >
-      A file in the workspace to read the version spec from when node-version is empty:
-      .nvmrc or .node-version (first line), .tool-versions (the nodejs entry), or
-      package.json (devEngines.runtime, volta.node, then engines.node). ^24.1 and 24.x
-      resolve like 24, ~24.1.2 like 24.1; a range like >=20 is refused
+    description: File to read the version from, e.g. .nvmrc or package.json
     default: ''
 
 outputs:
   node-version:
-    description: The installed Node.js version, e.g. v24.21.0
+    description: Installed version, e.g. v24.21.0
   pointer-compression:
-    description: true when the installed build uses V8 pointer compression
+    description: true when the build uses pointer compression
   package-json:
-    description: The workspace's package.json as compact JSON, '{}' without one
+    description: The workspace package.json as JSON, or '{}'
 
 runs:
   using: node24

@@ -1,59 +1,35 @@
 name: Semantic release
 description: >
-  Runs semantic-release 25 with one of our presets:
-
-  - `npm-github-verify`: npm + GitHub release, only patches on release-* branches
-  - `npm-github`: npm + GitHub release
-  - `github-verify`: GitHub release, only patches on release-* branches
-  - `github`: GitHub release
-
-  package.json `release` picks one with
-  `"extends": "@livingdocs/semantic-release-presets/<preset>"`, else the
-  `preset` input does. Besides that, `release` may only set `branches`,
-  `tagFormat` and `npmPublish`; plugins and .releaserc files are refused.
-
-  npm publishes through trusted publishing (`id-token: write`, no NPM_TOKEN).
-  Of the package's lifecycle scripts only `prepack` runs, after the version
-  bump and without the release's credentials: build before this step, and act
-  on the new version after it or on the tag.
-
-  Needs a full checkout with tags and write access to contents, issues and
-  pull-requests. Run it in a job that installs no dependencies.
+  Runs semantic-release with one of our presets: npm-github-verify, npm-github,
+  github-verify or github. Needs a full checkout with tags.
 
 inputs:
   preset:
-    description: >
-      npm-github-verify, npm-github, github-verify or github, used when
-      package.json release has no `extends`, which otherwise wins
+    description: Preset to use when package.json `release` has no `extends`
     default: ''
   dry-run:
-    description: true runs semantic-release --dry-run, which publishes, tags and comments nothing
+    description: Run without publishing anything
     default: 'false'
   working-directory:
-    description: The package to release, where semantic-release reads its config
+    description: Directory of the package
     default: .
   node-version:
-    description: >
-      Override: a livingdocsIO/actions/setup-node spec to install and release
-      with instead of the job's node. Leave it unset to use the job's node, or
-      setup-node's default when the job's node cannot release.
+    description: Node version to release with; defaults to the job node
     required: false
   token:
-    description: >
-      GitHub token for tags, releases and comments; empty takes the runner's
-      App token where it minted one, else job-token
+    description: GitHub token; defaults to the runner token, then `job-token`
     default: ''
   job-token:
-    description: The job's token, the fallback for `token`
+    description: Fallback for `token`
     default: ${{ github.token }}
 
 outputs:
   node-installed:
-    description: true when the action installed its own node, false when it released with the job's
+    description: true when the action installed its own node
   node-version:
-    description: The node npm published with, e.g. v24.21.0
+    description: Node version used, e.g. v24.21.0
   npm-version:
-    description: The npm that came with it
+    description: npm version used
 
 runs:
   using: node24

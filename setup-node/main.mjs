@@ -4,12 +4,19 @@ import {delimiter, join} from 'node:path'
 import {install, SetupError, writeNpmrc} from './install.mjs'
 
 const input = (name) => (process.env[`INPUT_${name.toUpperCase()}`] ?? '').trim()
-const append = (file, lines) => appendFileSync(process.env[file], lines.map((l) => `${l}\n`).join(''))
+const append = (file, lines) =>
+  appendFileSync(process.env[file], lines.map((l) => `${l}\n`).join(''))
 
 try {
-  const node = await install({nodeVersion: input('node-version'), nodeVersionFile: input('node-version-file')})
+  const node = await install({
+    nodeVersion: input('node-version'),
+    nodeVersionFile: input('node-version-file')
+  })
   append('GITHUB_PATH', [node.bin])
-  append('GITHUB_OUTPUT', [`node-version=${node.version}`, `pointer-compression=${node.pointerCompression}`])
+  append('GITHUB_OUTPUT', [
+    `node-version=${node.version}`,
+    `pointer-compression=${node.pointerCompression}`
+  ])
   const npm = spawnSync(join(node.bin, 'npm'), ['--version'], {
     env: {...process.env, PATH: `${node.bin}${delimiter}${process.env.PATH}`},
     encoding: 'utf8'
