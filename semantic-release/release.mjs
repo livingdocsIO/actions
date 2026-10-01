@@ -1,3 +1,4 @@
+import {spawnSync} from 'node:child_process'
 import {existsSync, readFileSync} from 'node:fs'
 import {dirname, join} from 'node:path'
 
@@ -117,9 +118,12 @@ export function releasePlan(release, preset) {
 }
 
 // A tag pushed with the runner's App token triggers the tag workflows, one pushed
-// with the job token would not. app-token is where older runners put it.
-export function githubToken({token, jobToken, stateDir, repository}) {
+// with the job token would not. The runner hands it out through gha-token; the
+// files are where older runners parked it.
+export function githubToken({token, jobToken, stateDir, repository, ghaToken = readGhaToken}) {
   if (token) return token
+  const fromRunner = ghaToken(repository.split('/')[1].toLowerCase())
+  if (fromRunner) return fromRunner
   const files = [
     join(stateDir, 'tokens/github', repository.split('/')[1].toLowerCase()),
     join(stateDir, 'app-token')
@@ -131,4 +135,9 @@ export function githubToken({token, jobToken, stateDir, repository}) {
     } catch {}
   }
   return jobToken
+}
+
+function readGhaToken(name) {
+  const got = spawnSync('gha-token', ['get', name], {encoding: 'utf8'})
+  return got.status === 0 ? got.stdout.trim() : ''
 }

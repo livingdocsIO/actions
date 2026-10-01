@@ -130,6 +130,8 @@ env.GH_TOKEN = githubToken({
   stateDir: process.env.GHA_JOB_STATE_DIR || join(homedir(), '.gha'),
   repository: process.env.GITHUB_REPOSITORY
 })
+if (!input('token') && env.GH_TOKEN === input('job-token'))
+  annotate('warning', 'no runner token for this repository; a tag pushed with the job token starts no tag workflow')
 // semantic-release only puts these into push URLs, never the git config.
 env.GIT_CREDENTIALS = `x-access-token:${env.GH_TOKEN}`
 // No lifecycle script runs next to the tokens; plugins/prepack.cjs runs prepack without them.

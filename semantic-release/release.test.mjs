@@ -127,9 +127,14 @@ test('localBins finds npm and node in node_modules/.bin up to the root', () => {
   ])
 })
 
-test('githubToken prefers the input, then the runner token for the repository, then app-token, then the job token', () => {
+test('githubToken prefers the input, then gha-token, then the parked files, then the job token', () => {
   const stateDir = mkdtempSync(join(tmpdir(), 'semantic-release-test.'))
-  const args = {token: '', jobToken: 'job', stateDir, repository: 'livingdocsIO/Livingdocs-Server'}
+  const asked = []
+  const fromGhaToken = (name) => (asked.push(name), 'gha')
+  const args = {token: '', jobToken: 'job', stateDir, repository: 'livingdocsIO/Livingdocs-Server', ghaToken: () => ''}
+  assert.equal(githubToken({...args, ghaToken: fromGhaToken}), 'gha')
+  assert.deepEqual(asked, ['livingdocs-server'])
+  assert.equal(githubToken({...args, token: 'mine', ghaToken: fromGhaToken}), 'mine')
   assert.equal(githubToken(args), 'job')
   writeFileSync(join(stateDir, 'app-token'), 'app\n')
   assert.equal(githubToken(args), 'app')
