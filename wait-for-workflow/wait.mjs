@@ -12,6 +12,14 @@ export function outcome(run, jobs, jobName) {
   return {status: subject.status, conclusion: subject.conclusion, url: subject.html_url}
 }
 
+// Only a push to a branch, for the run's own commit, can be superseded: a
+// newer push to the branch releases instead, so there is nothing to wait for.
+export function supersedable(env, sha) {
+  const ref = env.GITHUB_REF ?? ''
+  if (env.GITHUB_EVENT_NAME !== 'push' || !ref.startsWith('refs/heads/') || sha !== env.GITHUB_SHA) return ''
+  return ref.slice('refs/heads/'.length)
+}
+
 export function api({url, repository, token, sleep, fetch = globalThis.fetch, retries = 3}) {
   return async function get(path) {
     for (let attempt = 0; ; attempt++) {
@@ -37,7 +45,7 @@ export function api({url, repository, token, sleep, fetch = globalThis.fetch, re
   }
 }
 
-export async function wait({get, workflow, job, sha, event, interval, log, sleep}) {
+export async function wait({get, workflow, job, sha, event, branch = '', interval, log, sleep}) {
   const label = job ? `${workflow} / ${job}` : workflow
   log(`wait-for-workflow: waiting for ${label} on ${sha}`)
 
@@ -58,11 +66,31 @@ export async function wait({get, workflow, job, sha, event, interval, log, sleep
     if (result?.status === 'completed') {
       if (result.conclusion === 'success') {
         log(`wait-for-workflow: ${label} succeeded: ${result.url}`)
-        return true
+        return 'succeeded'
       }
       log(`::error::wait-for-workflow: ${label} concluded ${result.conclusion}: ${result.url}`)
-      return false
+      return 'failed'
+    }
+    const head = branch ? await movedOn(get, branch, sha) : null
+    if (head) {
+      log(`::notice::wait-for-workflow: ${branch} moved on to ${head.slice(0, 7)}, the newer run releases instead of ${sha.slice(0, 7)}`)
+      return 'superseded'
     }
     await sleep(interval * 1000)
+  }
+}
+
+// The head of a branch ahead of or diverged from `sha`, which both release
+// tools refuse; reset to an older commit, semantic-release still releases
+// `sha`, so that keeps waiting, as does a failed lookup.
+async function movedOn(get, branch, sha) {
+  try {
+    const ref = await get(`git/ref/heads/${branch.split('/').map(encodeURIComponent).join('/')}`)
+    const head = ref.object?.sha
+    if (!head || head === sha) return null
+    const {status} = await get(`compare/${sha}...${head}`)
+    return status === 'ahead' || status === 'diverged' ? head : null
+  } catch {
+    return null
   }
 }

@@ -3,6 +3,11 @@ description: >
   Waits for another workflow run on the same commit and fails if it did not
   succeed. Needs `actions: read`.
 
+  On a push to a branch it stops waiting once the branch has moved past the
+  commit and succeeds with `superseded` true: the newer push's run releases,
+  and semantic-release and relcut refuse to release a commit the branch has
+  left behind. That check needs `contents: read`; without it the wait goes on.
+
 inputs:
   workflow:
     description: Workflow file name, e.g. test.yml
@@ -23,6 +28,10 @@ inputs:
   interval:
     description: Seconds between polls
     default: '20'
+
+outputs:
+  superseded:
+    description: true when the branch moved past the commit and the wait stopped early
 
 runs:
   using: node24
