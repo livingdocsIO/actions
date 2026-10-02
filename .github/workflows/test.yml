@@ -1,7 +1,7 @@
 name: Test
 
 on:
-  push:
+  push: { branches: ["**"] }
   pull_request:
 
 permissions:
@@ -23,14 +23,11 @@ jobs:
             semantic-release,
             semantic-release-check,
             setup-node,
-            wait-for-workflow
+            wait-for-workflow,
           ]
     steps:
       - uses: livingdocsIO/actions/checkout@86efd8a9b04836f484d034ada991a77f8fb793a1
       - uses: ./setup-node
-      # A literal `npm ci` in a workflow is what makes the runners' npm cache
-      # pick up this repository's lockfiles, and with them every action's
-      # dependencies (github-actions-self-hosted docs/npm-cache.md).
       - run: npm ci --ignore-scripts
         working-directory: ${{ matrix.action }}
       - run: node --test
@@ -54,11 +51,11 @@ jobs:
       # action installs its own; 24-pc is releasable, so the action uses it.
       matrix:
         include:
-          - job-node: ''
+          - job-node: ""
           - job-node: lts-1
-            node-installed: 'true'
+            node-installed: "true"
           - job-node: 24-pc
-            node-installed: 'false'
+            node-installed: "false"
     steps:
       - uses: livingdocsIO/actions/checkout@86efd8a9b04836f484d034ada991a77f8fb793a1
       - id: node
@@ -89,14 +86,14 @@ jobs:
         uses: ./semantic-release
         with:
           preset: github
-          dry-run: 'true'
+          dry-run: "true"
           working-directory: .fixture
       # Without an extends, the preset input picks the preset.
       - id: own-config
         uses: ./semantic-release
         with:
           preset: npm-github-verify
-          dry-run: 'true'
+          dry-run: "true"
           working-directory: .fixture-own-config
       - name: No credentials left behind
         run: |
@@ -165,7 +162,7 @@ jobs:
           context: .fixture-build
           tags: actions-build-test:${{ github.run_id }}
           build-args: GREETING=built by ./build
-          load: 'true'
+          load: "true"
       - name: The image was loaded
         env:
           IMAGE: actions-build-test:${{ github.run_id }}
@@ -191,7 +188,7 @@ jobs:
         with:
           context: .fixture-build
           tags: actions-build-test-oci:${{ github.run_id }}
-          provenance: 'true'
+          provenance: "true"
           build-args: GREETING=with provenance
           outputs: type=oci,dest=/tmp/with-provenance.tar
 
