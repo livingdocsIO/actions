@@ -19,6 +19,7 @@ jobs:
         action:
           [
             container,
+            patch-vulnerabilities,
             playwright,
             relcut,
             semantic-release,
