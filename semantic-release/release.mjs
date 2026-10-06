@@ -118,8 +118,8 @@ export function releasePlan(release, preset) {
 }
 
 // A tag pushed with the runner's App token triggers the tag workflows, one pushed
-// with the job token would not. The runner hands it out through gha-token; the
-// files are where older runners parked it.
+// with the job token would not. The runner hands it out through gha-token;
+// older runners left it in a file.
 export function githubToken({token, jobToken, stateDir, repository, ghaToken = readGhaToken}) {
   if (token) return token
   const fromRunner = ghaToken(repository.split('/')[1].toLowerCase())

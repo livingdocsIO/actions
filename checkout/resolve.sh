@@ -60,7 +60,7 @@ if $seeded; then
   rm -rf "$dest"
   mkdir -p "$(dirname "$dest")"
   mv "$seed" "$dest"
-  # A checkout that pushes: the token the runner parked for this repository,
+  # A checkout that pushes: the runner's token for this repository,
   # persisted the way actions/checkout persists credentials — the extraheader
   # in this clone's config, nowhere else in the job. Without one the clone is
   # still here, read-only; whether that fails the step is the workflow's call.
@@ -73,9 +73,7 @@ if $seeded; then
     token_dir="${GHA_JOB_STATE_DIR:-$HOME/.gha}/tokens/github"
     token_file="$token_dir/$token_name"
     token=''
-    # On the self-hosted runners the token is root's and gha-token (setuid
-    # root, answering by the caller's process ancestry) hands it out once, on
-    # record; an older host parked it as a file.
+    # gha-token hands the token out once; older runners left it in a file.
     if command -v gha-token >/dev/null 2>&1; then
       if ! token=$(gha-token get "$token_name" 2>"$RUNNER_TEMP/.gha-token.err"); then
         err=$(cat "$RUNNER_TEMP/.gha-token.err"); rm -f "$RUNNER_TEMP/.gha-token.err"

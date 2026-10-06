@@ -6,12 +6,11 @@
 #
 # The layer cache is one registry repository per ref under the project's, the
 # image as its tag. Which refs this build may read and which one it may write
-# is not decided here: the runner minted the job's registry token with exactly
-# those repositories (github-actions-self-hosted, runner/gha-authorize.sh —
-# push on the job's own ref, pull on the branches its commit came through and
-# on the default branch), so the refs come from the token in the Docker config
-# and never name a key the registry would refuse. Without a token there is no
-# cache; a runner that could not log in said why in "Set up runner".
+# is not decided here: the job's registry token grants exactly those
+# repositories (push on the job's own ref, pull on the branches its commit came
+# through and on the default branch), so the refs come from the token in the
+# Docker config and never name a key the registry would refuse. Without a token
+# there is no cache; a runner that could not log in said why in "Set up runner".
 set -euo pipefail
 image="$1" mode="${2:-max}" policy="${3:-read-write}"
 from='' to=''

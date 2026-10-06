@@ -45,9 +45,7 @@ runs:
         perms=$(printf '%s' "$PERMISSIONS" | tr ',' '\n' | sed -E 's/^[[:space:]]+//; s/[[:space:]]+$//; /^$/d' \
           | jq -Rn '[inputs | capture("^(?<k>[a-z_-]+):[[:space:]]*(?<v>read|write)$") | {key: (.k | gsub("-"; "_")), value: .v}] | from_entries' | jq -cS .)
         name="$name-$(printf '%s' "$perms" | openssl dgst -sha256 | sed 's/.* //' | cut -c1-8)"
-        # On the self-hosted runners the token is root's and gha-token (setuid
-        # root, answering by the caller's process ancestry) hands it out once,
-        # on record; an older host parked it as a file.
+        # gha-token hands the token out once; older runners left it in a file.
         if command -v gha-token >/dev/null 2>&1; then
           if token=$(gha-token get "$name" 2>"$RUNNER_TEMP/.gha-token.err"); then
             printf 'token=%s\ngranted=true\n' "$token" >> "$GITHUB_OUTPUT"

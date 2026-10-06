@@ -120,7 +120,7 @@ step runs, and mints one token per `livingdocsIO/actions/token` step and per
   `if: steps.token.outputs.granted == 'true'`.
 
 When a token is missing, the "Set up runner" log and the job summary have one
-`gha-authorize:` line saying why and what to change.
+line saying why and what to change.
 
 `contents: write` in the job's `permissions` also gets the job a token of its
 own, which `semantic-release` reads, so the tags it pushes start the tag
