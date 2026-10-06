@@ -63,6 +63,7 @@ if (publishes) {
   if (!input('GITHUB-TOKEN') && settings.GITHUB_TOKEN === input('JOB-TOKEN')) {
     annotate('warning', 'no runner token for this repository; a tag pushed with the job token starts no tag workflow')
   }
+  console.log(`::add-mask::${settings.GITHUB_TOKEN}`)
 } else {
   settings.GITHUB_TOKEN = input('GITHUB-TOKEN') || input('JOB-TOKEN')
 }

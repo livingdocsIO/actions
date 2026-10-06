@@ -93,6 +93,8 @@ if $seeded; then
       # never sits in argv, where the host's ps would show it.
       git -C "$dest" config "http.$GITHUB_SERVER_URL/.extraheader" "Authorization: Basic GHA_TOKEN_PLACEHOLDER"
       basic=$(printf 'x-access-token:%s' "$token" | base64 | tr -d '\n')
+      echo "::add-mask::$token"
+      echo "::add-mask::$basic"
       config=$(cat "$dest/.git/config")
       printf '%s\n' "${config//GHA_TOKEN_PLACEHOLDER/$basic}" > "$dest/.git/config"
       granted=true

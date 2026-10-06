@@ -48,6 +48,7 @@ runs:
         # gha-token hands the token out once; older runners left it in a file.
         if command -v gha-token >/dev/null 2>&1; then
           if token=$(gha-token get "$name" 2>"$RUNNER_TEMP/.gha-token.err"); then
+            echo "::add-mask::$token"
             printf 'token=%s\ngranted=true\n' "$token" >> "$GITHUB_OUTPUT"
             exit 0
           fi
@@ -77,4 +78,6 @@ runs:
           exit 1
         fi
         mv "$file" "$dir/.consumed-$name"
-        printf 'token=%s\ngranted=true\n' "$(cat "$dir/.consumed-$name")" >> "$GITHUB_OUTPUT"
+        token=$(cat "$dir/.consumed-$name")
+        echo "::add-mask::$token"
+        printf 'token=%s\ngranted=true\n' "$token" >> "$GITHUB_OUTPUT"
