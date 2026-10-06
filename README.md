@@ -13,6 +13,7 @@ job tokens, repository clones, caches and the job's docker network.
 | [`container`](container/action.yml) | Runs a container on the job network, removed in the post step. Use it instead of `services:` when the service needs files from the checkout |
 | [`mkcert`](mkcert/action.yml) | Throwaway CA with server and client certificates for TLS tests |
 | [`npm-tag-latest`](npm-tag-latest/action.yml) | Moves npm `latest` to the current Livingdocs release branch |
+| [`patch-vulnerabilities`](patch-vulnerabilities/action.yml) | `npm audit fix` in every directory with a lockfile, committed through the API so the commit is signed, with a card per directory on the pull request and the job summary |
 | [`playwright`](playwright/action.yml) | Runs Playwright and uploads every failed test as an artifact while the run continues |
 | [`relcut`](relcut/action.yml) | [relcut](https://github.com/marcbachmann/relcut) with our semantic-release settings from `package.json`. Replaces `semantic-release` |
 | [`semantic-release`](semantic-release/action.yml) | semantic-release with one of our presets |
@@ -585,6 +586,41 @@ steps:
 ```
 
 The rules are in [Tokens](#tokens).
+
+### patch-vulnerabilities
+
+The weekly `Patch vulnerabilities` job of the server, the editor and the
+framework, and this repository's own (`.github/workflows/patch-vulnerabilities.yml`).
+It runs `npm audit fix` in every directory with a tracked `package-lock.json`,
+commits the changed manifests with GraphQL's `createCommitOnBranch`, so the
+commit is signed and shows as `li-action-runner[bot]`, and keeps one pull
+request per base branch on `security/<base>`, updated in place every week.
+The pull request and the job summary get a card per directory: the packages
+changed, the advisories that fixed, and what stays vulnerable.
+
+```yaml
+- id: token
+  uses: livingdocsIO/actions/token@<sha>
+  with: { repositories: livingdocsIO/livingdocs-editor, permissions: "contents: write, pull-requests: write" }
+- uses: livingdocsIO/actions/checkout@<sha>
+  with: { ref: "${{ matrix.branch }}" }
+- uses: livingdocsIO/actions/setup-node@<sha>
+- uses: livingdocsIO/actions/patch-vulnerabilities@<sha>
+  with:
+    token: ${{ steps.token.outputs.token }}
+    npm-token: ${{ secrets.NPM_TOKEN_READONLY }}
+    base: ${{ matrix.branch }}
+```
+
+- The checkout has to be on `base`: the commit's parent is the checked-out
+  commit, so the audit and the lockfile belong to the same tree. No
+  `persist-credentials`, nothing is pushed with git.
+- `directories` overrides the discovery, one per line.
+- "Nothing to fix automatically" next to a package whose fix is `npm audit fix`
+  is npm's own contradiction: the package is bundled inside another one, e.g.
+  under `node_modules/npm/node_modules`, and only a newer parent removes it.
+- A workflow with a `token` step needs `.github/CODEOWNERS` covering it, see
+  [Tokens](#tokens).
 
 ## Development
 
