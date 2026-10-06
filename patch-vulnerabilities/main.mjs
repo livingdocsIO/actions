@@ -2,17 +2,7 @@ import {execFile} from 'node:child_process'
 import {appendFileSync, readFileSync} from 'node:fs'
 import {join} from 'node:path'
 import {promisify} from 'node:util'
-import {
-  commit,
-  diffLocks,
-  directories,
-  fixedAdvisories,
-  github,
-  input,
-  pullRequest,
-  remaining,
-  report
-} from './patch.mjs'
+import {commit, directories, github, input, lockfile, pullRequest, report} from './patch.mjs'
 
 const run = promisify(execFile)
 const workspace = process.env.GITHUB_WORKSPACE ?? process.cwd()
@@ -75,16 +65,13 @@ async function patch(directory, {npmEnv, minReleaseAge}) {
       path: directory === '.' ? name : `${directory}/${name}`,
       contents: after[name]
     }))
-  const card = report({
-    directory,
-    changes: diffLocks(
-      JSON.parse(before['package-lock.json']),
-      JSON.parse(after['package-lock.json'])
-    ),
-    fixed: fixedAdvisories(audit, auditAfter),
-    remaining: remaining(auditAfter)
-  })
-  return {files, card, left: auditAfter.metadata?.vulnerabilities?.total ?? 0}
+  const audits = {directory, before: audit, after: auditAfter}
+  return {
+    files,
+    card: report(audits),
+    pullRequestCard: report({...audits, inPullRequest: true}),
+    left: auditAfter.metadata?.vulnerabilities?.total ?? 0
+  }
 }
 
 try {
@@ -106,6 +93,7 @@ try {
 
   const files = []
   const cards = []
+  const pullRequestCards = []
   let left = 0
   let failed = 0
   for (const directory of dirs) {
@@ -114,12 +102,15 @@ try {
       const result = await patch(directory, {npmEnv, minReleaseAge})
       files.push(...result.files)
       cards.push(result.card)
+      pullRequestCards.push(result.pullRequestCard)
       left += result.left
       log(result.card)
     } catch (err) {
       failed++
       log(`::error::patch-vulnerabilities: ${directory}: ${err.message}`)
-      cards.push(`### ${directory}\n\n:warning: ${err.message.split('\n')[0]}\n`)
+      const card = `### ${lockfile(directory)}\n\n:warning: ${err.message.split('\n')[0]}\n`
+      cards.push(card)
+      pullRequestCards.push(card)
     }
     log('::endgroup::')
   }
@@ -135,7 +126,7 @@ try {
   output('changed', String(files.length > 0))
   if (files.length) {
     const made = await commit({gh, branch, parent, message: input('commit-message'), files})
-    const body = `${cards.join('\n')}\n---\n\nOpened by [patch-vulnerabilities](${runUrl}) from \`${parent.slice(0, 7)}\` on \`${base}\`.\n`
+    const body = `${pullRequestCards.join('\n')}\n---\n\nOpened by [patch-vulnerabilities](${runUrl}) from \`${parent.slice(0, 7)}\` on \`${base}\`.\n`
     const pr = await pullRequest({gh, base, branch, title, body})
     status = `Pull request [#${pr.number}](${pr.url}) ${pr.created ? 'opened' : 'updated'} with commit [\`${made.oid.slice(0, 7)}\`](${made.url}) on \`${branch}\`.`
     output('commit', made.oid)

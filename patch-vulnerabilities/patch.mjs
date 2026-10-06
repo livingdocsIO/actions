@@ -17,102 +17,44 @@ export function directories(trackedFiles, explicit = '') {
     .sort((a, b) => (a === '.' ? -1 : b === '.' ? 1 : a.localeCompare(b)))
 }
 
-const packageName = (path) => path.slice(path.lastIndexOf('node_modules/') + 'node_modules/'.length)
+export const lockfile = (directory) =>
+  directory === '.' ? './package-lock.json' : `./${directory}/package-lock.json`
 
-export function diffLocks(before, after) {
-  const paths = new Set([
-    ...Object.keys(before.packages ?? {}),
-    ...Object.keys(after.packages ?? {})
-  ])
-  const changes = []
-  for (const path of [...paths].sort()) {
-    if (!path.includes('node_modules/')) continue
-    const from = before.packages?.[path]?.version ?? null
-    const to = after.packages?.[path]?.version ?? null
-    if (from !== to) changes.push({name: packageName(path), path, from, to})
-  }
-  return changes
+const severities = ['info', 'low', 'moderate', 'high', 'critical']
+
+export function counts(audit) {
+  const found = audit.metadata?.vulnerabilities ?? {}
+  return Object.fromEntries(severities.map((severity) => [severity, found[severity] ?? 0]))
 }
 
-export function advisories(audit) {
-  const found = new Map()
-  for (const vulnerability of Object.values(audit.vulnerabilities ?? {})) {
-    for (const via of vulnerability.via ?? []) {
-      if (typeof via !== 'object' || found.has(via.source)) continue
-      found.set(via.source, {
-        id: via.source,
-        name: via.name,
-        severity: via.severity,
-        title: via.title,
-        url: via.url,
-        range: via.range
-      })
-    }
-  }
-  return found
+const sum = (counts) => severities.reduce((total, severity) => total + counts[severity], 0)
+
+const vulnerabilities = (total) => `${total} ${total === 1 ? 'vulnerability' : 'vulnerabilities'}`
+
+function bySeverity(counts) {
+  const parts = severities
+    .filter((severity) => counts[severity])
+    .map((severity) => `${counts[severity]} ${severity}`)
+  return parts.length ? ` (${parts.join(', ')})` : ''
 }
 
-export function fixedAdvisories(before, after) {
-  const left = advisories(after)
-  return [...advisories(before).values()].filter((advisory) => !left.has(advisory.id))
-}
-
-function fixDescription(fixAvailable) {
-  if (!fixAvailable) return 'none'
-  if (fixAvailable === true) return 'npm audit fix'
-  return `${fixAvailable.name}@${fixAvailable.version}${fixAvailable.isSemVerMajor ? ' (major)' : ''}`
-}
-
-export function remaining(audit) {
-  const all = advisories(audit)
-  return Object.values(audit.vulnerabilities ?? {})
-    .sort((a, b) => a.name.localeCompare(b.name))
-    .map((vulnerability) => ({
-      name: vulnerability.name,
-      severity: vulnerability.severity,
-      advisories: (vulnerability.via ?? [])
-        .filter((via) => typeof via === 'object')
-        .map((via) => all.get(via.source)),
-      fix: fixDescription(vulnerability.fixAvailable)
-    }))
-}
-
-const cell = (text) => String(text ?? '').replaceAll('|', '\\|')
-const row = (...cells) => `| ${cells.map(cell).join(' | ')} |\n`
-const links = (list) => list.map((a) => `${a.severity} [${cell(a.title)}](${a.url})`).join('<br>')
-
-export function report({directory, changes, fixed, remaining}) {
-  let md = `### ${directory}\n\n`
-  if (!changes.length && !remaining.length) return `${md}No known vulnerabilities.\n`
-
-  if (changes.length) {
-    const byName = new Map()
-    for (const advisory of fixed)
-      byName.set(advisory.name, [...(byName.get(advisory.name) ?? []), advisory])
-    const shown = new Set()
-    md += row('Package', 'From', 'To', 'Advisories') + row('---', '---', '---', '---')
-    for (const change of changes) {
-      let about = ''
-      if (byName.has(change.name)) {
-        about = shown.has(change.name) ? '↑' : links(byName.get(change.name))
-        shown.add(change.name)
-      }
-      md += row(change.name, change.from ?? '', change.to ?? 'removed', about)
-    }
-    for (const [name, list] of byName) {
-      if (!shown.has(name)) md += row(name, '', '', links(list))
-    }
-  } else {
-    md += 'Nothing to fix automatically.\n'
-  }
-
-  if (remaining.length) {
-    md += '\n#### Still vulnerable\n\n'
-    md += row('Package', 'Severity', 'Advisories', 'Fix') + row('---', '---', '---', '---')
-    for (const left of remaining)
-      md += row(left.name, left.severity, links(left.advisories), left.fix)
-  }
-  return md
+// The pull request leaves out that nothing is left once something got fixed,
+// the run's summary says it.
+export function report({directory, before, after, inPullRequest = false}) {
+  const left = counts(after)
+  const was = counts(before)
+  const fixed = Object.fromEntries(
+    severities.map((severity) => [severity, Math.max(0, was[severity] - left[severity])])
+  )
+  const lines = []
+  if (sum(fixed) || sum(left))
+    lines.push(`fixed ${vulnerabilities(sum(fixed))}${bySeverity(fixed)}`)
+  if (sum(left))
+    lines.push(
+      `${vulnerabilities(sum(left))} ${sum(left) === 1 ? 'remains' : 'remain'}${bySeverity(left)}`
+    )
+  else if (!inPullRequest || !sum(fixed)) lines.push('no known vulnerabilities')
+  return `### ${lockfile(directory)}\n\n${lines.join('  \n')}\n`
 }
 
 export function github({

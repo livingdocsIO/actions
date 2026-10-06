@@ -3,9 +3,8 @@ description: >
   Runs `npm audit fix` in every directory with a package-lock.json, commits the
   changed package.json and package-lock.json files through the GitHub API, so
   the commit is signed and shows as the App of the token, and opens or updates
-  the pull request of the branch. The job summary and the pull request get a
-  card per directory with the packages changed, the advisories fixed and what
-  stays vulnerable.
+  the pull request of the branch. The job summary and the pull request count
+  the vulnerabilities fixed and left per lockfile, by severity.
 
 inputs:
   token:

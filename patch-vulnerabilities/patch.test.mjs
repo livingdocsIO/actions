@@ -1,16 +1,6 @@
 import assert from 'node:assert/strict'
 import {test} from 'node:test'
-import {
-  advisories,
-  commit,
-  directories,
-  diffLocks,
-  fixedAdvisories,
-  github,
-  pullRequest,
-  remaining,
-  report
-} from './patch.mjs'
+import {commit, counts, directories, github, pullRequest, report} from './patch.mjs'
 
 test('directories lists where a tracked package-lock.json lives, root first', () => {
   const files = [
@@ -29,141 +19,69 @@ test('directories takes an explicit list as it is', () => {
   assert.deepEqual(directories([], 'server\n\n./playwright\n'), ['server', 'playwright'])
 })
 
-const lock = (packages) => ({
-  packages: Object.fromEntries(Object.entries(packages).map(([path, version]) => [path, {version}]))
-})
-
-test('diffLocks names every package whose version changed, with nested copies', () => {
-  const before = lock({
-    '': '1.0.0',
-    'node_modules/lodash': '4.17.20',
-    'node_modules/express': '4.17.1',
-    'node_modules/a/node_modules/minimist': '1.2.5',
-    'node_modules/gone': '1.0.0'
-  })
-  const after = lock({
-    '': '1.0.0',
-    'node_modules/lodash': '4.17.21',
-    'node_modules/express': '4.17.1',
-    'node_modules/a/node_modules/minimist': '1.2.8',
-    'node_modules/new': '2.0.0'
-  })
-  assert.deepEqual(diffLocks(before, after), [
-    {name: 'minimist', path: 'node_modules/a/node_modules/minimist', from: '1.2.5', to: '1.2.8'},
-    {name: 'gone', path: 'node_modules/gone', from: '1.0.0', to: null},
-    {name: 'lodash', path: 'node_modules/lodash', from: '4.17.20', to: '4.17.21'},
-    {name: 'new', path: 'node_modules/new', from: null, to: '2.0.0'}
-  ])
-})
-
-const via = (source, name, severity, title) => ({
-  source,
-  name,
-  dependency: name,
-  title,
-  url: `https://github.com/advisories/GHSA-${source}`,
-  severity,
-  range: '<1'
-})
-
 const audit = (vulnerabilities) => ({
   auditReportVersion: 2,
-  vulnerabilities,
-  metadata: {vulnerabilities: {total: Object.keys(vulnerabilities).length}}
+  metadata: {vulnerabilities: {info: 0, low: 0, critical: 0, ...vulnerabilities}}
 })
 
-const before = audit({
-  lodash: {
-    name: 'lodash',
-    severity: 'high',
-    isDirect: true,
-    via: [via(1, 'lodash', 'high', 'Command Injection'), via(2, 'lodash', 'moderate', 'ReDoS')],
-    fixAvailable: true
-  },
-  minimist: {
-    name: 'minimist',
-    severity: 'critical',
-    isDirect: false,
-    via: [via(3, 'minimist', 'critical', 'Prototype Pollution')],
-    fixAvailable: {name: 'a', version: '2.0.0', isSemVerMajor: true}
-  },
-  // A package that is only vulnerable through another one.
-  a: {name: 'a', severity: 'critical', isDirect: true, via: ['minimist'], fixAvailable: false}
-})
-
-const after = audit({
-  minimist: before.vulnerabilities.minimist,
-  a: before.vulnerabilities.a
-})
-
-test('advisories flattens the advisories of an audit, once each', () => {
-  assert.deepEqual(
-    [...advisories(before).values()].map((a) => `${a.id} ${a.name} ${a.severity} ${a.title}`),
-    [
-      '1 lodash high Command Injection',
-      '2 lodash moderate ReDoS',
-      '3 minimist critical Prototype Pollution'
-    ]
-  )
-})
-
-test('fixedAdvisories are the ones the fix made disappear', () => {
-  assert.deepEqual(
-    fixedAdvisories(before, after).map((a) => a.id),
-    [1, 2]
-  )
-  assert.deepEqual(fixedAdvisories(before, before), [])
-})
-
-test('remaining lists the still vulnerable packages with how they could be fixed', () => {
-  assert.deepEqual(remaining(after), [
-    {name: 'a', severity: 'critical', advisories: [], fix: 'none'},
-    {
-      name: 'minimist',
-      severity: 'critical',
-      advisories: [advisories(after).get(3)],
-      fix: 'a@2.0.0 (major)'
-    }
-  ])
-})
-
-test('report renders the changes of a directory as a markdown card', () => {
-  const md = report({
-    directory: 'server',
-    changes: [
-      {name: 'lodash', path: 'node_modules/lodash', from: '4.17.20', to: '4.17.21'},
-      {name: 'lodash', path: 'node_modules/b/node_modules/lodash', from: '4.17.19', to: '4.17.21'},
-      {name: 'tslib', path: 'node_modules/tslib', from: '2.0.0', to: '2.0.1'}
-    ],
-    fixed: fixedAdvisories(before, after),
-    remaining: remaining(after)
+test('counts reads the vulnerable packages per severity from the audit', () => {
+  assert.deepEqual(counts(audit({moderate: 2, high: 10})), {
+    info: 0,
+    low: 0,
+    moderate: 2,
+    high: 10,
+    critical: 0
   })
-  assert.match(md, /^### server$/m)
-  assert.match(md, /\| Package \| From \| To \| Advisories \|/)
-  assert.match(
-    md,
-    /\| lodash \| 4\.17\.20 \| 4\.17\.21 \| high \[Command Injection\]\(https:\/\/github\.com\/advisories\/GHSA-1\)<br>moderate \[ReDoS\]\(https:\/\/github\.com\/advisories\/GHSA-2\) \|/
-  )
-  assert.match(md, /\| lodash \| 4\.17\.19 \| 4\.17\.21 \| ↑ \|/)
-  assert.match(md, /\| tslib \| 2\.0\.0 \| 2\.0\.1 \| {2}\|/)
-  assert.match(md, /Still vulnerable/)
-  assert.match(
-    md,
-    /\| minimist \| critical \| critical \[Prototype Pollution\]\(https:\/\/github\.com\/advisories\/GHSA-3\) \| a@2\.0\.0 \(major\) \|/
-  )
-  assert.match(md, /\| a \| critical \| {2}\| none \|/)
+  assert.deepEqual(counts({}), {info: 0, low: 0, moderate: 0, high: 0, critical: 0})
 })
 
-test('report says when a directory is clean', () => {
+test('report gives the fixed and the remaining vulnerabilities of a lockfile', () => {
+  const audits = {
+    directory: 'container',
+    before: audit({moderate: 3, high: 13}),
+    after: audit({moderate: 2, high: 10})
+  }
+  const expected =
+    '### ./container/package-lock.json\n\n' +
+    'fixed 4 vulnerabilities (1 moderate, 3 high)  \n' +
+    '12 vulnerabilities remain (2 moderate, 10 high)\n'
+  assert.equal(report(audits), expected)
+  assert.equal(report({...audits, inPullRequest: true}), expected)
+})
+
+test('report counts nothing as fixed for a severity that grew', () => {
   assert.equal(
-    report({directory: '.', changes: [], fixed: [], remaining: []}),
-    '### .\n\nNo known vulnerabilities.\n'
+    report({directory: '.', before: audit({high: 2}), after: audit({moderate: 1, high: 1})}),
+    '### ./package-lock.json\n\n' +
+      'fixed 1 vulnerability (1 high)  \n' +
+      '2 vulnerabilities remain (1 moderate, 1 high)\n'
   )
 })
 
-test('report says when nothing could be fixed', () => {
-  const md = report({directory: '.', changes: [], fixed: [], remaining: remaining(after)})
-  assert.match(md, /^### \.\n\nNothing to fix automatically\.\n\n#### Still vulnerable/m)
+test('report leaves out the severities when nothing got fixed', () => {
+  assert.equal(
+    report({directory: '.', before: audit({critical: 1}), after: audit({critical: 1})}),
+    '### ./package-lock.json\n\nfixed 0 vulnerabilities  \n1 vulnerability remains (1 critical)\n'
+  )
+})
+
+test('report says nothing is left in the summary, not in the pull request', () => {
+  const audits = {directory: '.', before: audit({moderate: 1, high: 1}), after: audit({})}
+  assert.equal(
+    report(audits),
+    '### ./package-lock.json\n\nfixed 2 vulnerabilities (1 moderate, 1 high)  \nno known vulnerabilities\n'
+  )
+  assert.equal(
+    report({...audits, inPullRequest: true}),
+    '### ./package-lock.json\n\nfixed 2 vulnerabilities (1 moderate, 1 high)\n'
+  )
+})
+
+test('report says when a lockfile has no known vulnerabilities', () => {
+  const audits = {directory: 'server', before: audit({}), after: audit({})}
+  const expected = '### ./server/package-lock.json\n\nno known vulnerabilities\n'
+  assert.equal(report(audits), expected)
+  assert.equal(report({...audits, inPullRequest: true}), expected)
 })
 
 function fakeGithub(answers) {

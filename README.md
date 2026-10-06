@@ -13,7 +13,7 @@ job tokens, repository clones, caches and the job's docker network.
 | [`container`](container/action.yml) | Runs a container on the job network, removed in the post step. Use it instead of `services:` when the service needs files from the checkout |
 | [`mkcert`](mkcert/action.yml) | Throwaway CA with server and client certificates for TLS tests |
 | [`npm-tag-latest`](npm-tag-latest/action.yml) | Moves npm `latest` to the current Livingdocs release branch |
-| [`patch-vulnerabilities`](patch-vulnerabilities/action.yml) | `npm audit fix` in every directory with a lockfile, committed through the API so the commit is signed, with a card per directory on the pull request and the job summary |
+| [`patch-vulnerabilities`](patch-vulnerabilities/action.yml) | `npm audit fix` in every directory with a lockfile, committed through the API so the commit is signed, with the fixed and remaining vulnerabilities per lockfile on the pull request and the job summary |
 | [`playwright`](playwright/action.yml) | Runs Playwright and uploads every failed test as an artifact while the run continues |
 | [`relcut`](relcut/action.yml) | [relcut](https://github.com/marcbachmann/relcut) with our semantic-release settings from `package.json`. Replaces `semantic-release` |
 | [`semantic-release`](semantic-release/action.yml) | semantic-release with one of our presets |
@@ -595,8 +595,26 @@ It runs `npm audit fix` in every directory with a tracked `package-lock.json`,
 commits the changed manifests with GraphQL's `createCommitOnBranch`, so the
 commit is signed and shows as `li-action-runner[bot]`, and keeps one pull
 request per base branch on `security/<base>`, updated in place every week.
-The pull request and the job summary get a card per directory: the packages
-changed, the advisories that fixed, and what stays vulnerable.
+The pull request and the job summary say per lockfile how many
+vulnerabilities were fixed and how many are left, by severity:
+
+```md
+### ./container/package-lock.json
+
+fixed 4 vulnerabilities (1 moderate, 3 high)
+12 vulnerabilities remain (2 moderate, 10 high)
+
+### ./server/package-lock.json
+
+fixed 2 vulnerabilities (1 moderate, 1 high)
+no known vulnerabilities
+
+### ./playwright/package-lock.json
+
+no known vulnerabilities
+```
+
+The pull request leaves out the `no known vulnerabilities` line under a fix.
 
 ```yaml
 - id: token
