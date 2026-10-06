@@ -1,11 +1,14 @@
 import assert from 'node:assert/strict'
-import {mkdirSync, mkdtempSync, writeFileSync} from 'node:fs'
+import {mkdirSync, mkdtempSync, readlinkSync, writeFileSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {test} from 'node:test'
 import {
+  compareVersions,
   install,
+  installNpm,
   ltsMajor,
+  npmSpec,
   parseSpec,
   PC_VARIANT,
   resolve,
@@ -119,4 +122,58 @@ test('install takes a complete build from the host cache', async () => {
     install({nodeVersionFile: 'missing', env}),
     /node-version-file missing does not exist/
   )
+})
+
+test('compareVersions orders by major, minor and patch', () => {
+  assert.equal(compareVersions('11.19.1', '11.21.0'), -1)
+  assert.equal(compareVersions('v11.21.0', '11.21.0'), 0)
+  assert.equal(compareVersions('12.0.0', '11.21.0'), 1)
+  assert.equal(compareVersions('11.21.1-pre.0', '11.21.0'), 1)
+})
+
+test('npmSpec raises an older npm on node 24 and 26 and honors npm-version', () => {
+  assert.equal(npmSpec({nodeVersion: 'v24.21.0', bundled: '11.19.0'}), '11.21.0')
+  assert.equal(npmSpec({nodeVersion: 'v26.10.0', bundled: '11.19.1'}), '11.21.0')
+  assert.equal(npmSpec({nodeVersion: 'v24.21.0', bundled: '11.21.0'}), undefined)
+  assert.equal(npmSpec({nodeVersion: 'v26.12.0', bundled: '12.1.0'}), undefined)
+  assert.equal(npmSpec({nodeVersion: 'v22.30.0', bundled: '10.9.4'}), undefined)
+  assert.equal(
+    npmSpec({npmVersion: 'v10.9.0', nodeVersion: 'v24.21.0', bundled: '11.19.0'}),
+    '10.9.0'
+  )
+  assert.equal(
+    npmSpec({npmVersion: '11.19.0', nodeVersion: 'v24.21.0', bundled: '11.19.0'}),
+    undefined
+  )
+  assert.equal(
+    npmSpec({npmVersion: 'latest', nodeVersion: 'v22.30.0', bundled: '10.9.4'}),
+    'latest'
+  )
+})
+
+test('installNpm links npm and npx from the host cache', async () => {
+  const trusted = cache()
+  const nodeDir = join(trusted, 'node', '24.21.0', 'x64')
+  mkdirSync(join(nodeDir, 'lib', 'node_modules', 'npm'), {recursive: true})
+  const bundled = (version) =>
+    writeFileSync(
+      join(nodeDir, 'lib', 'node_modules', 'npm', 'package.json'),
+      JSON.stringify({version})
+    )
+  const npmDir = join(trusted, 'npm', '11.21.0')
+  mkdirSync(join(npmDir, 'bin'), {recursive: true})
+  writeFileSync(`${npmDir}.complete`, '')
+  const env = {NODE_CACHE_DIR: trusted, RUNNER_TEMP: trusted}
+  const node = {bin: join(nodeDir, 'bin'), version: 'v24.21.0'}
+
+  bundled('11.19.0')
+  const npm = await installNpm({node, env})
+  assert.deepEqual(npm, {bin: join(trusted, 'npm', '11.21.0-bin'), version: '11.21.0'})
+  assert.equal(readlinkSync(join(npm.bin, 'npm')), join(npmDir, 'bin', 'npm-cli.js'))
+  assert.equal(readlinkSync(join(npm.bin, 'npx')), join(npmDir, 'bin', 'npx-cli.js'))
+  assert.deepEqual(await installNpm({node, env}), npm)
+
+  bundled('11.22.0')
+  assert.equal(await installNpm({node, env}), undefined)
+  assert.deepEqual(await installNpm({npmVersion: '11.21.0', node, env}), npm)
 })

@@ -1,7 +1,7 @@
 import {spawnSync} from 'node:child_process'
 import {appendFileSync, readFileSync} from 'node:fs'
 import {delimiter, join} from 'node:path'
-import {install, SetupError, writeNpmrc} from './install.mjs'
+import {install, installNpm, SetupError, writeNpmrc} from './install.mjs'
 
 const input = (name) => (process.env[`INPUT_${name.toUpperCase()}`] ?? '').trim()
 const append = (file, lines) =>
@@ -12,16 +12,20 @@ try {
     nodeVersion: input('node-version'),
     nodeVersionFile: input('node-version-file')
   })
-  append('GITHUB_PATH', [node.bin])
+  const npm = await installNpm({npmVersion: input('npm-version'), node})
+  // The runner puts later GITHUB_PATH lines first.
+  append('GITHUB_PATH', npm ? [node.bin, npm.bin] : [node.bin])
+  const bins = npm ? [npm.bin, node.bin] : [node.bin]
+  const npmVersion = spawnSync(join(bins[0], 'npm'), ['--version'], {
+    env: {...process.env, PATH: [...bins, process.env.PATH].join(delimiter)},
+    encoding: 'utf8'
+  }).stdout.trim()
   append('GITHUB_OUTPUT', [
     `node-version=${node.version}`,
+    `npm-version=${npmVersion}`,
     `pointer-compression=${node.pointerCompression}`
   ])
-  const npm = spawnSync(join(node.bin, 'npm'), ['--version'], {
-    env: {...process.env, PATH: `${node.bin}${delimiter}${process.env.PATH}`},
-    encoding: 'utf8'
-  })
-  console.log(`node ${node.version}, npm ${npm.stdout.trim()}`)
+  console.log(`node ${node.version}, npm ${npmVersion}`)
 
   const npmrc = writeNpmrc()
   if (npmrc) append('GITHUB_ENV', [`NPM_CONFIG_GLOBALCONFIG=${npmrc}`])

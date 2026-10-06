@@ -9,6 +9,7 @@ import {
   readFileSync,
   rmSync,
   statSync,
+  symlinkSync,
   writeFileSync
 } from 'node:fs'
 import {basename, join} from 'node:path'
@@ -16,6 +17,8 @@ import {basename, join} from 'node:path'
 export const OFFICIAL = 'https://nodejs.org/dist'
 export const UNOFFICIAL = 'https://unofficial-builds.nodejs.org/download/release'
 export const PC_VARIANT = 'x64-pointer-compression'
+export const NPM_REGISTRY = 'https://registry.npmjs.org'
+export const NPM_MINIMUM = {24: '11.21.0', 26: '11.21.0'}
 const DAY = 86400000
 
 export class SetupError extends Error {}
@@ -235,6 +238,90 @@ export async function install({nodeVersion, nodeVersionFile, env = process.env})
     console.log(`Downloaded node ${version} (${variant}), not in the host cache`)
   }
   return {bin: join(dir, 'bin'), version: `v${version}`, pointerCompression: variant === PC_VARIANT}
+}
+
+export function compareVersions(a, b) {
+  const [pa, pb] = [a, b].map((v) => v.replace(/^v/, '').split('-')[0].split('.').map(Number))
+  for (let i = 0; i < 3; i++) {
+    if ((pa[i] || 0) !== (pb[i] || 0)) return (pa[i] || 0) < (pb[i] || 0) ? -1 : 1
+  }
+  return 0
+}
+
+export const bundledNpm = (bin) =>
+  JSON.parse(readFileSync(join(bin, '..', 'lib', 'node_modules', 'npm', 'package.json'), 'utf8'))
+    .version
+
+// The npm version to install, or undefined to keep the bundled one. Without
+// npm-version, NPM_MINIMUM raises an older bundled npm and keeps a newer one.
+export function npmSpec({npmVersion, nodeVersion, bundled}) {
+  const spec = (npmVersion ?? '').replace(/^v/, '')
+  if (spec) return spec === bundled ? undefined : spec
+  const minimum = NPM_MINIMUM[Number(nodeVersion.replace(/^v/, '').split('.')[0])]
+  if (minimum && compareVersions(bundled, minimum) < 0) return minimum
+}
+
+async function resolveNpm(spec) {
+  try {
+    const {version, dist} = JSON.parse(
+      (await download(`${NPM_REGISTRY}/npm/${encodeURIComponent(spec)}`, 30000)).toString()
+    )
+    return {version, tarball: dist.tarball, integrity: dist.integrity}
+  } catch {
+    throw new SetupError(`could not resolve npm-version '${spec}' on ${NPM_REGISTRY}`)
+  }
+}
+
+async function downloadNpm({version, tarball, integrity, dir, temp}) {
+  const [algorithm, expected] = integrity.split(/-(.*)/s)
+  const file = basename(new URL(tarball).pathname)
+  const data = await download(tarball, 120000)
+  if (createHash(algorithm).update(data).digest('base64') !== expected) {
+    throw new SetupError(`integrity mismatch for ${file}`)
+  }
+
+  const tmp = mkdtempSync(join(temp, 'setup-npm.'))
+  try {
+    writeFileSync(join(tmp, file), data)
+    mkdirSync(dir, {recursive: true})
+    const tar = spawnSync('tar', ['-xzf', join(tmp, file), '-C', dir, '--strip-components=1'], {
+      stdio: 'inherit'
+    })
+    if (tar.status !== 0) throw new SetupError(`could not unpack npm ${version}`)
+  } finally {
+    rmSync(tmp, {recursive: true, force: true})
+  }
+}
+
+// Returns the bin directory to put before node's, or undefined when node's npm stays.
+export async function installNpm({npmVersion, node, env = process.env}) {
+  const bundled = bundledNpm(node.bin)
+  const spec = npmSpec({npmVersion, nodeVersion: node.version, bundled})
+  if (!spec) return
+
+  const trusted = env.NODE_CACHE_DIR || '/opt/gha/node-cache'
+  const temp = env.RUNNER_TEMP
+  let resolved
+  if (!/^\d+\.\d+\.\d+$/.test(spec)) resolved = await resolveNpm(spec)
+  const version = resolved?.version ?? spec
+  if (version === bundled) return
+
+  let dir = join(trusted, 'npm', version)
+  if (existsSync(`${dir}.complete`)) {
+    console.log(`Using npm ${version} from the host cache, node ${node.version} bundles ${bundled}`)
+  } else {
+    dir = join(temp, 'npm', version)
+    await downloadNpm({...(resolved ?? (await resolveNpm(version))), dir, temp})
+    console.log(`Downloaded npm ${version}, node ${node.version} bundles ${bundled}`)
+  }
+
+  const bin = join(temp, 'npm', `${version}-bin`)
+  mkdirSync(bin, {recursive: true})
+  for (const name of ['npm', 'npx']) {
+    rmSync(join(bin, name), {force: true})
+    symlinkSync(join(dir, 'bin', `${name}-cli.js`), join(bin, name))
+  }
+  return {bin, version}
 }
 
 // A global npmrc, so the repository's .npmrc, variables and flags still override it.

@@ -28,7 +28,14 @@ jobs:
           ]
     steps:
       - uses: livingdocsIO/actions/checkout@86efd8a9b04836f484d034ada991a77f8fb793a1
-      - uses: ./setup-node
+      - id: node
+        uses: ./setup-node
+      - if: matrix.action == 'setup-node'
+        env:
+          NPM_OUTPUT: ${{ steps.node.outputs.npm-version }}
+        run: |
+          test "$(npm --version)" = "$NPM_OUTPUT"
+          printf '%s\n' 11.21.0 "$NPM_OUTPUT" | sort -VC
       - run: npm ci --ignore-scripts
         working-directory: ${{ matrix.action }}
       - run: node --test

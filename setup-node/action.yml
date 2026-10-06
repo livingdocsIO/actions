@@ -10,10 +10,17 @@ inputs:
   node-version-file:
     description: File to read the version from, e.g. .nvmrc or package.json
     default: ''
+  npm-version:
+    description: >
+      npm version or dist-tag to install over node's bundled npm, e.g. 11.21.0 or
+      latest. Unset, node 24 and 26 get at least npm 11.21.0.
+    default: ''
 
 outputs:
   node-version:
     description: Installed version, e.g. v24.21.0
+  npm-version:
+    description: npm version on PATH, e.g. 11.21.0
   pointer-compression:
     description: true when the build uses pointer compression
   package-json:
