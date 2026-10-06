@@ -172,7 +172,6 @@ export class Outbox {
     this.cfg = cfg
     this.upload = upload
     this.log = log
-    this.seen = new Set()
     this.done = new Set()
     this.failures = new Map()
     this.uploaded = []

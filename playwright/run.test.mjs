@@ -211,6 +211,7 @@ test('uploads each ready attempt once as a zip, logs its link and summarizes', a
   await outbox.sweep()
   assert.equal(uploads.length, 1)
   assert.equal(uploads[0].name, 'chromium-checkout-pays-with-a-saved-card-deadbeef-retry0')
+  assert.ok(outbox.done.has(uploads[0].name), 'done is what the no-attempt notice is decided on')
   assert.deepEqual(Object.keys(uploads[0].entries).sort(), ['result.json', 'trace.zip'])
   assert.equal(logs.length, 1)
   assert.match(

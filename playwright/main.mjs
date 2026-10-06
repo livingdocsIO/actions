@@ -51,7 +51,7 @@ await outbox.sweep()
 outbox.writeSummary()
 
 if (code !== 0) {
-  if (!outbox.seen.size) {
+  if (!outbox.done.size) {
     console.log(
       '::notice::playwright: no failed attempt reached the outbox. Add the reporter to playwright.config: ' +
         'reporter: [...(process.env.PLAYWRIGHT_STREAM_REPORTER ? [[process.env.PLAYWRIGHT_STREAM_REPORTER]] : []), ["list"]]'
