@@ -91,7 +91,6 @@ try {
 } catch (err) {
   fail(err.message)
 }
-console.log(`relcut ${VERSION} at ${bin}`)
 appendFileSync(process.env.GITHUB_OUTPUT, `relcut-version=${VERSION}\nnode-installed=${nodeInstalled}\n`)
 
 for (const key of Object.keys(env)) {
