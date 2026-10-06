@@ -138,13 +138,13 @@ try {
     const body = `${cards.join('\n')}\n---\n\nOpened by [patch-vulnerabilities](${runUrl}) from \`${parent.slice(0, 7)}\` on \`${base}\`.\n`
     const pr = await pullRequest({gh, base, branch, title, body})
     status = `Pull request [#${pr.number}](${pr.url}) ${pr.created ? 'opened' : 'updated'} with commit [\`${made.oid.slice(0, 7)}\`](${made.url}) on \`${branch}\`.`
-    log(`patch-vulnerabilities: ${status}`)
     output('commit', made.oid)
     output('pull-request-number', String(pr.number))
     output('pull-request-url', pr.url)
   }
   if (left)
     status += ` ${left} ${left === 1 ? 'vulnerability stays' : 'vulnerabilities stay'} open.`
+  log(`patch-vulnerabilities: ${status}`)
 
   appendFileSync(process.env.GITHUB_STEP_SUMMARY, `## ${title}\n\n${status}\n\n${cards.join('\n')}`)
   if (failed) throw new Error(`${failed} of ${dirs.length} directories failed`)
