@@ -20,6 +20,7 @@ jobs:
           [
             container,
             playwright,
+            relcut,
             semantic-release,
             semantic-release-check,
             setup-node,
@@ -142,6 +143,42 @@ jobs:
             test "$PRESET_NODE" = "$NODE_BEFORE" && test "$PRESET_NPM" = "$NPM_BEFORE" \
               || fail "semantic-release ran on node $PRESET_NODE npm $PRESET_NPM, the job has $NODE_BEFORE $NPM_BEFORE"
           fi
+
+  relcut-check:
+    name: relcut check
+    if: github.event_name == 'push'
+    runs-on: self-hosted
+    timeout-minutes: 10
+    steps:
+      - uses: livingdocsIO/actions/checkout@86efd8a9b04836f484d034ada991a77f8fb793a1
+      # The pushed branch releases an npm-github-verify package.
+      - name: Fixture
+        env:
+          BRANCH: ${{ github.ref_name }}
+        run: |
+          mkdir .fixture
+          jq -n --arg branch "$BRANCH" \
+            '{name: "relcut-fixture", version: "0.0.0-development", private: true,
+              release: {extends: "@livingdocs/semantic-release-presets/npm-github-verify", branches: [{name: $branch, channel: "fixture"}]}}' \
+            > .fixture/package.json
+      - id: check
+        uses: ./relcut
+        with:
+          command: check
+          working-directory: .fixture
+      - name: relcut ran with the package.json settings
+        env:
+          RELCUT_VERSION: ${{ steps.check.outputs.relcut-version }}
+          NODE_INSTALLED: ${{ steps.check.outputs.node-installed }}
+          RELEASE: ${{ steps.check.outputs.release }}
+          VERSION: ${{ steps.check.outputs.version }}
+        run: |
+          fail() { echo "::error::$*"; exit 1; }
+          echo "relcut $RELCUT_VERSION: release=$RELEASE version=$VERSION"
+          test -n "$RELCUT_VERSION" || fail "no relcut-version output"
+          test "$NODE_INSTALLED" = false || fail "check installed a node"
+          ! git config --get-regexp '^(http\..*extraheader|url\..*insteadof|credential\.)' \
+            || fail "the checkout's git config holds credentials"
 
   build:
     name: Build
