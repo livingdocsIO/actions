@@ -9,6 +9,10 @@ inputs:
   command:
     description: release, or one of its steps check, prepare and publish
     default: release
+  relcut-version:
+    description: >
+      relcut version to run, e.g. 1.0.1; by default the newest 1.x release
+    default: ''
   branches:
     description: Branches that release, e.g. main release-*, as a list
     default: ''

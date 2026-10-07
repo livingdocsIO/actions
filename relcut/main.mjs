@@ -6,9 +6,9 @@ import {homedir} from 'node:os'
 import {delimiter, join, resolve} from 'node:path'
 import {install, SetupError, writeNpmrc} from '../setup-node/install.mjs'
 import {atLeast, fromRelease, githubToken, patchConstraint} from './compat.mjs'
-import {installRelcut, VERSION} from './install.mjs'
+import {installRelcut, resolveVersion} from './install.mjs'
 
-const OWN = ['COMMAND', 'GITHUB-TOKEN', 'JOB-TOKEN']
+const OWN = ['COMMAND', 'RELCUT-VERSION', 'GITHUB-TOKEN', 'JOB-TOKEN']
 
 const input = (name) => (process.env[`INPUT_${name}`] ?? '').trim()
 const annotate = (level, message) => console.log(`::${level}::relcut: ${message.replaceAll('\n', ' ')}`)
@@ -86,13 +86,14 @@ if (trustedPublishing && !jobCanPublish()) {
   nodeInstalled = true
 }
 
-let bin
+let bin, version
 try {
-  bin = await installRelcut({dir: join(process.env.RUNNER_TEMP, 'relcut-bin')})
+  version = resolveVersion({wanted: input('RELCUT-VERSION')})
+  bin = await installRelcut({dir: join(process.env.RUNNER_TEMP, 'relcut-bin'), version})
 } catch (err) {
   fail(err.message)
 }
-appendFileSync(process.env.GITHUB_OUTPUT, `relcut-version=${VERSION}\nnode-installed=${nodeInstalled}\n`)
+appendFileSync(process.env.GITHUB_OUTPUT, `relcut-version=${version}\nnode-installed=${nodeInstalled}\n`)
 
 for (const key of Object.keys(env)) {
   if (key.startsWith('RELCUT_')) delete env[key]

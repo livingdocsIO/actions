@@ -507,9 +507,9 @@ token can publish, but not change dist-tags.
 
 [relcut](https://github.com/marcbachmann/relcut) releases from conventional
 commits: version, tag, npm and the GitHub release, one static binary without
-plugins. This copy installs relcut 1.0.0, pinned by the SHA-256 of its release
-binaries, and keeps what the `semantic-release` action did for our repositories,
-so it can take that step's place:
+plugins. This copy installs the newest relcut 1.x release, checked against the
+release's SHA256SUMS, and keeps what the `semantic-release` action did for our
+repositories, so it can take that step's place:
 
 ```yaml
 - uses: livingdocsIO/actions/relcut@<sha>
@@ -527,6 +527,10 @@ so it can take that step's place:
   action installs a node for the release.
 - Its `prepare` runs `npm ci --ignore-scripts` and `npm pack` itself. Pass
   `npm-install-token` when the dependencies need one.
+- Every run takes the newest 1.x release, so a relcut fix reaches every
+  repository without a pin bump here and in its workflows. The releases are
+  immutable: a version that is out cannot change. `relcut-version: 1.0.1`
+  holds a repository on one version.
 
 `command: check` replaces `semantic-release-check` on pull requests. It needs
 no node, so the job skips `setup-node`:
