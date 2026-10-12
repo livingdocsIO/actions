@@ -407,26 +407,34 @@ jobs:
       - id: advisory
         uses: ./dependency-policy
         with:
-          check: engines
+          check: engine
           strict: "false"
           working-directory: .fixture
       - id: engines
         continue-on-error: true
         uses: ./dependency-policy
         with:
-          check: engines
+          check: engine
           working-directory: .fixture
       - id: excepted
         uses: ./dependency-policy
         with:
-          check: engines
+          check: engine
           config: .fixture/excepted.json
           working-directory: .fixture
       - id: licenses
         continue-on-error: true
         uses: ./dependency-policy
         with:
-          check: licenses
+          check: license
+          working-directory: .fixture
+      # No check input runs engine,license. The exception covers prod, which
+      # leaves the dev engines finding, never blocking, and the dev GPL license.
+      - id: default
+        uses: ./dependency-policy
+        with:
+          config: .fixture/excepted.json
+          strict: "false"
           working-directory: .fixture
       - name: Only blocking findings failed a step
         env:
@@ -434,9 +442,11 @@ jobs:
           ENGINES: ${{ steps.engines.outcome }}
           EXCEPTED: ${{ steps.excepted.outcome }} ${{ steps.excepted.outputs.violations }} ${{ steps.excepted.outputs.blocking }}
           LICENSES: ${{ steps.licenses.outcome }}
+          DEFAULT: ${{ steps.default.outcome }} ${{ steps.default.outputs.violations }} ${{ steps.default.outputs.blocking }}
         run: |
           fail() { echo "::error::$*"; exit 1; }
           test "$ADVISORY" = "success 2 1" || fail "strict false: '$ADVISORY', want 'success 2 1'"
-          test "$ENGINES" = failure || fail "the engines check was $ENGINES with a production violation"
+          test "$ENGINES" = failure || fail "the engine check was $ENGINES with a production violation"
           test "$EXCEPTED" = "success 1 0" || fail "with the exception: '$EXCEPTED', want 'success 1 0'"
-          test "$LICENSES" = failure || fail "the licenses check was $LICENSES with a GPL dev dependency"
+          test "$LICENSES" = failure || fail "the license check was $LICENSES with a GPL dev dependency"
+          test "$DEFAULT" = "success 2 1" || fail "engine,license: '$DEFAULT', want 'success 2 1'"

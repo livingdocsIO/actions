@@ -105,6 +105,14 @@ test('without strict, findings are warnings and do not fail', () => {
   assert.match(result.summary, /advisory and does not fail the build/)
 })
 
+test('a root with dependencies and nothing installed is an error', () => {
+  const policy = {licenses: {allow}}
+  const declared = [{name: 'app', location: '', dependencies: {a: '1.0.0'}}]
+  assert.throws(() => checkLicenses({tree: declared, policy, config}), /run `npm ci`/)
+  const none = [{name: 'app', location: ''}]
+  assert.deepEqual(checkLicenses({tree: none, policy, config}).violations, [])
+})
+
 test('a policy without an allowlist is an error', () => {
   assert.throws(() => checkLicenses({tree: [], policy: {}, config}), /has no `licenses.allow`/)
 })
