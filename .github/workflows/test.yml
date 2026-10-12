@@ -19,6 +19,7 @@ jobs:
         action:
           [
             container,
+            dependency-policy,
             patch-vulnerabilities,
             playwright,
             relcut,
@@ -375,3 +376,67 @@ jobs:
         run: |
           case "$INSTALLED" in v22.*) ;; *) echo "::error::installed $INSTALLED, .nvmrc says 22"; exit 1 ;; esac
           test "$(node --version)" = "$INSTALLED" || { echo "::error::node on PATH is $(node --version)"; exit 1; }
+
+  dependency-policy:
+    name: Dependency policy
+    if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name != github.repository
+    runs-on: self-hosted
+    timeout-minutes: 10
+    steps:
+      - uses: livingdocsIO/actions/checkout@86efd8a9b04836f484d034ada991a77f8fb793a1
+      - uses: ./setup-node
+      # A production and a dev dependency that both need node 24 of a package
+      # that supports 22, and the dev one is GPL. The policy sits where the
+      # action looks for it by default.
+      - name: Fixture
+        run: |
+          mkdir -p .fixture/node_modules/prod .fixture/node_modules/dev
+          jq -n '{name: "fixture", version: "1.0.0", engines: {node: ">=22"},
+                  dependencies: {prod: "1.0.0"}, devDependencies: {dev: "1.0.0"}}' > .fixture/package.json
+          jq -n --slurpfile root .fixture/package.json '{name: "fixture", lockfileVersion: 3, packages: {
+                  "": $root[0],
+                  "node_modules/prod": {version: "1.0.0", engines: {node: ">=24"}, license: "MIT"},
+                  "node_modules/dev": {version: "1.0.0", dev: true, engines: {node: ">=24"}, license: "GPL-3.0"}}}' \
+            > .fixture/package-lock.json
+          jq -n '{name: "prod", version: "1.0.0", license: "MIT"}' > .fixture/node_modules/prod/package.json
+          jq -n '{name: "dev", version: "1.0.0", license: "GPL-3.0"}' > .fixture/node_modules/dev/package.json
+          jq -n '{engines: {platforms: [{os: "linux", cpu: "x64"}, {os: "linux", cpu: "arm64"}]},
+                  licenses: {allow: ["MIT"]}}' > .github/dependency-policy.json
+          jq '.engines.exceptions = {prod: {node: ">=24", reason: "reviewed"}}' \
+            .github/dependency-policy.json > .fixture/excepted.json
+      - id: advisory
+        uses: ./dependency-policy
+        with:
+          check: engines
+          strict: "false"
+          working-directory: .fixture
+      - id: engines
+        continue-on-error: true
+        uses: ./dependency-policy
+        with:
+          check: engines
+          working-directory: .fixture
+      - id: excepted
+        uses: ./dependency-policy
+        with:
+          check: engines
+          config: .fixture/excepted.json
+          working-directory: .fixture
+      - id: licenses
+        continue-on-error: true
+        uses: ./dependency-policy
+        with:
+          check: licenses
+          working-directory: .fixture
+      - name: Only blocking findings failed a step
+        env:
+          ADVISORY: ${{ steps.advisory.outcome }} ${{ steps.advisory.outputs.violations }} ${{ steps.advisory.outputs.blocking }}
+          ENGINES: ${{ steps.engines.outcome }}
+          EXCEPTED: ${{ steps.excepted.outcome }} ${{ steps.excepted.outputs.violations }} ${{ steps.excepted.outputs.blocking }}
+          LICENSES: ${{ steps.licenses.outcome }}
+        run: |
+          fail() { echo "::error::$*"; exit 1; }
+          test "$ADVISORY" = "success 2 1" || fail "strict false: '$ADVISORY', want 'success 2 1'"
+          test "$ENGINES" = failure || fail "the engines check was $ENGINES with a production violation"
+          test "$EXCEPTED" = "success 1 0" || fail "with the exception: '$EXCEPTED', want 'success 1 0'"
+          test "$LICENSES" = failure || fail "the licenses check was $LICENSES with a GPL dev dependency"

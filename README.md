@@ -11,6 +11,7 @@ job tokens, repository clones, caches and the job's docker network.
 | [`build`](build/action.yml) | `docker/build-push-action` with our registry cache, labels and a zstd push through `crane` |
 | [`checkout`](checkout/action.yml) | `actions/checkout` with full history and tags, no persisted credentials, and clones of other repositories |
 | [`container`](container/action.yml) | Runs a container on the job network, removed in the post step. Use it instead of `services:` when the service needs files from the checkout |
+| [`dependency-policy`](dependency-policy/action.yml) | Fails a pull request on a dependency whose `engines.node` does not cover the package's own, or whose license is not on the allowlist, configured in `.github/dependency-policy.json` |
 | [`mkcert`](mkcert/action.yml) | Throwaway CA with server and client certificates for TLS tests |
 | [`npm-tag-latest`](npm-tag-latest/action.yml) | Moves npm `latest` to the current Livingdocs release branch |
 | [`patch-vulnerabilities`](patch-vulnerabilities/action.yml) | `npm audit fix` in every directory with a lockfile, committed through the API so the commit is signed, with the fixed and remaining vulnerabilities per lockfile on the pull request and the job summary |
@@ -643,6 +644,74 @@ The pull request leaves out the `no known vulnerabilities` line under a fix.
   under `node_modules/npm/node_modules`, and only a newer parent removes it.
 - A workflow with a `token` step needs `.github/CODEOWNERS` covering it, see
   [Tokens](#tokens).
+
+### dependency-policy
+
+The `Engines` and `Licenses` checks of the server. Both read
+`.github/dependency-policy.json`, `config` points to another file. The action
+clones and installs nothing of the repository: check out, set up node, and for
+`licenses` run `npm ci` before it.
+
+```yaml
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+
+jobs:
+  engines:
+    name: Engines
+    runs-on: self-hosted
+    steps:
+      - uses: livingdocsIO/actions/checkout@<sha>
+      - uses: livingdocsIO/actions/setup-node@<sha>
+      - uses: livingdocsIO/actions/dependency-policy@<sha>
+        with: { check: engines }
+
+  licenses:
+    name: Licenses
+    runs-on: self-hosted
+    steps:
+      - uses: livingdocsIO/actions/checkout@<sha>
+      - uses: livingdocsIO/actions/setup-node@<sha>
+      - run: npm ci --no-audit --no-fund
+        env: { NPM_TOKEN: "${{ secrets.NPM_TOKEN_READONLY }}" }
+      - uses: livingdocsIO/actions/dependency-policy@<sha>
+        with: { check: licenses }
+```
+
+```json
+{
+  "engines": {
+    "platforms": [{"os": "linux", "cpu": "x64"}, {"os": "linux", "cpu": "arm64"}],
+    "exceptions": {
+      "posthog-node": {"node": "^20.20.0 || >=22.22.0", "reason": "Why it is fine"}
+    }
+  },
+  "licenses": {
+    "allow": ["Apache-2.0", "BSD-3-Clause", "ISC", "MIT"],
+    "exceptions": {
+      "@img/sharp-libvips-*": {"license": "LGPL-3.0-or-later", "reason": "Why it is fine"}
+    }
+  }
+}
+```
+
+- `engines` reads `package-lock.json` only and compares each range with the
+  root `engines.node` as a subset, clause by clause. A package npm would not
+  install on any of `engines.platforms` is skipped. devDependencies are
+  reported but never fail the check, consumers do not install them.
+- `licenses` reads the installed tree with `npm query`, since the lockfile has
+  no license data. `OR` passes when one operand is allowed, `AND` when all are.
+  `@livingdocs/*` packages are skipped.
+- An exception is pinned to the range or license that was reviewed, and a
+  trailing `*` covers a family of packages. When the package changes it, the
+  exception is reported again. A blocking engines finding prints an exception
+  ready to paste.
+- `strict: false` turns the findings into warnings. A crash fails the step
+  either way, so a broken check never reads as a passing one.
+- No `paths:` filter on the workflow when the checks are required: a required
+  check whose workflow never starts is never reported, and the pull request
+  waits on it.
 
 ## Development
 
