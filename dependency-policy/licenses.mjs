@@ -32,6 +32,13 @@ export function checkLicenses({tree, policy, config}) {
   if (!allow?.length) throw new Error(`${config} has no \`licenses.allow\` list`)
   const exceptionPatterns = Object.keys(exceptions)
 
+  // Without this, a job that forgot `npm ci` would pass on an empty tree.
+  const root = tree.find((pkg) => !pkg.location)
+  const declared = Object.keys({...root?.dependencies, ...root?.devDependencies})
+  if (declared.length && !tree.some((pkg) => pkg.location)) {
+    throw new Error('no dependencies are installed, run `npm ci` before the license check')
+  }
+
   const violations = []
   for (const pkg of tree) {
     if (!pkg.location) continue // the root package itself

@@ -647,10 +647,10 @@ The pull request leaves out the `no known vulnerabilities` line under a fix.
 
 ### dependency-policy
 
-The `Engines` and `Licenses` checks of the server. Both read
-`.github/dependency-policy.json`, `config` points to another file. The action
-clones and installs nothing of the repository: check out, set up node, and for
-`licenses` run `npm ci` before it.
+Checks the dependencies against `.github/dependency-policy.json`, `config`
+points to another file. `check` lists the checks to run, `engine,license` by
+default. The action clones and installs nothing of the repository: check out,
+set up node and run `npm ci` before it.
 
 ```yaml
 on:
@@ -658,17 +658,8 @@ on:
     types: [opened, synchronize, reopened]
 
 jobs:
-  engines:
-    name: Engines
-    runs-on: self-hosted
-    steps:
-      - uses: livingdocsIO/actions/checkout@<sha>
-      - uses: livingdocsIO/actions/setup-node@<sha>
-      - uses: livingdocsIO/actions/dependency-policy@<sha>
-        with: { check: engines }
-
-  licenses:
-    name: Licenses
+  dependencies:
+    name: Dependency policy
     runs-on: self-hosted
     steps:
       - uses: livingdocsIO/actions/checkout@<sha>
@@ -676,7 +667,21 @@ jobs:
       - run: npm ci --no-audit --no-fund
         env: { NPM_TOKEN: "${{ secrets.NPM_TOKEN_READONLY }}" }
       - uses: livingdocsIO/actions/dependency-policy@<sha>
-        with: { check: licenses }
+```
+
+The server runs them as two jobs, `Engines` and `Licenses`, so each is its own
+required check, and `Engines` reports within seconds since `check: engine`
+needs no `npm ci`:
+
+```yaml
+  engines:
+    name: Engines
+    runs-on: self-hosted
+    steps:
+      - uses: livingdocsIO/actions/checkout@<sha>
+      - uses: livingdocsIO/actions/setup-node@<sha>
+      - uses: livingdocsIO/actions/dependency-policy@<sha>
+        with: { check: engine }
 ```
 
 ```json
@@ -696,16 +701,16 @@ jobs:
 }
 ```
 
-- `engines` reads `package-lock.json` only and compares each range with the
+- `engine` reads `package-lock.json` only and compares each range with the
   root `engines.node` as a subset, clause by clause. A package npm would not
   install on any of `engines.platforms` is skipped. devDependencies are
   reported but never fail the check, consumers do not install them.
-- `licenses` reads the installed tree with `npm query`, since the lockfile has
-  no license data. `OR` passes when one operand is allowed, `AND` when all are.
-  `@livingdocs/*` packages are skipped.
+- `license` reads the installed tree with `npm query`, since the lockfile has
+  no license data, and fails when nothing is installed. `OR` passes when one
+  operand is allowed, `AND` when all are. `@livingdocs/*` packages are skipped.
 - An exception is pinned to the range or license that was reviewed, and a
   trailing `*` covers a family of packages. When the package changes it, the
-  exception is reported again. A blocking engines finding prints an exception
+  exception is reported again. A blocking engine finding prints an exception
   ready to paste.
 - `strict: false` turns the findings into warnings. A crash fails the step
   either way, so a broken check never reads as a passing one.

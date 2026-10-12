@@ -1,18 +1,18 @@
 name: Dependency policy
 description: >
   Checks the dependencies against a policy file and reports every finding as an
-  annotation and in the job summary. `engines` checks that each dependency's
-  `engines.node` covers every Node version the package supports. `licenses`
+  annotation and in the job summary. `engine` checks that each dependency's
+  `engines.node` covers every Node version the package supports. `license`
   checks that each installed dependency's license is on the allowlist or a
-  reviewed exception. Clones nothing: run it after the checkout and setup-node,
-  and for `licenses` after `npm ci`.
+  reviewed exception. Clones nothing: run it after the checkout, setup-node and
+  `npm ci`, which only `check: engine` can do without.
 
 inputs:
   check:
     description: >
-      `engines` reads package-lock.json only. `licenses` reads the installed
-      tree with `npm query`
-    required: true
+      Comma-separated checks to run, of `engine` and `license`. `engine`
+      reads package-lock.json only, `license` the installed tree with `npm query`
+    default: engine,license
   config:
     description: Policy file, relative to the workspace
     default: .github/dependency-policy.json
@@ -39,7 +39,7 @@ runs:
   using: composite
   steps:
     - id: install
-      if: inputs.check == 'engines'
+      if: contains(inputs.check, 'engine')
       shell: bash
       run: |
         set -euo pipefail
