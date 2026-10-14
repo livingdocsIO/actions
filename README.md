@@ -250,7 +250,8 @@ again after a second `setup-node` with `node-version: lts-1`.
 
 - Versions: `24`, `lts`, `lts-1`, `latest`, and `-pc` for pointer compression.
   Ranges like `>=20` are refused.
-- A `-pc` line more than 30 days behind its official release fails the step.
+- A `-pc` line takes its newest pointer-compression build while a newer
+  official release waits for one. After 14 days without one the step fails:
   unofficial-builds stopped building 22-pc at 22.1.0.
 - npm defaults go into the global npmrc, so a repository's `.npmrc` can
   override them.

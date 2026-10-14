@@ -20,6 +20,7 @@ export const PC_VARIANT = 'x64-pointer-compression'
 export const NPM_REGISTRY = 'https://registry.npmjs.org'
 export const NPM_MINIMUM = {24: '11.21.0', 26: '11.21.0'}
 const DAY = 86400000
+const PC_GRACE_DAYS = 14
 
 export class SetupError extends Error {}
 
@@ -83,23 +84,19 @@ export function ltsMajor(index, n) {
   return majors[n]
 }
 
-export function resolve(index, variant, spec) {
-  const flavor = `linux-${variant}`
-  const match = index.find((e) => {
-    if (!e.files.includes(flavor)) return false
-    if (spec === 'latest') return true
-    if (spec.startsWith('lts/')) return String(e.lts).toLowerCase() === spec.slice(4)
-    const v = e.version.slice(1)
-    return v === spec || v.startsWith(`${spec}.`)
-  })
-  return match?.version.slice(1)
+function matches(entry, variant, spec) {
+  if (!entry.files.includes(`linux-${variant}`)) return false
+  if (spec === 'latest') return true
+  if (spec.startsWith('lts/')) return String(entry.lts).toLowerCase() === spec.slice(4)
+  const v = entry.version.slice(1)
+  return v === spec || v.startsWith(`${spec}.`)
 }
+
+export const resolve = (index, variant, spec) =>
+  index.find((e) => matches(e, variant, spec))?.version.slice(1)
 
 export const hasBuild = (index, variant, version) =>
   index.some((e) => e.version === `v${version}` && e.files.includes(`linux-${variant}`))
-
-const released = (index, version) =>
-  Date.parse(index.find((e) => e.version === `v${version}`)?.date)
 
 async function download(url, timeout) {
   let error
@@ -137,7 +134,7 @@ function indexLoader(trusted, temp) {
   }
 }
 
-export async function selectBuild({nodeVersion, arch, trusted, temp}) {
+export async function selectBuild({nodeVersion, arch, trusted, temp, now = Date.now()}) {
   let {spec, pointerCompression} = parseSpec(nodeVersion)
   if (arch !== 'x64') {
     if (pointerCompression === 'true')
@@ -158,15 +155,18 @@ export async function selectBuild({nodeVersion, arch, trusted, temp}) {
     const index = await indexOf(variant)
     version = resolve(index, variant, spec)
 
-    // unofficial-builds stopped building some lines, e.g. 22 at 22.1.0; a build
-    // lagging its line by a few days is a release that is still on its way.
+    // unofficial-builds stopped building some lines, e.g. 22 at 22.1.0, and builds
+    // a fresh release hours to days after nodejs.org does.
     const official = await indexOf(arch)
     const newest = resolve(official, arch, spec)
     if (version && newest && version !== newest) {
-      const lag = Math.floor((released(official, newest) - released(index, version)) / DAY)
-      if (lag > 30) {
+      const missing = official.filter(
+        (e) => matches(e, arch, spec) && compareVersions(e.version, version) > 0
+      )
+      const days = Math.floor((now - Math.min(...missing.map((e) => Date.parse(e.date)))) / DAY)
+      if (days > PC_GRACE_DAYS) {
         throw new SetupError(
-          `the newest pointer-compression build for '${nodeVersion}' is ${version}, ${lag} days behind ${newest}; drop the -pc suffix`
+          `the newest pointer-compression build for '${nodeVersion}' is ${version}, newer releases up to ${newest} have had none for ${days} days; drop the -pc suffix`
         )
       }
     }
