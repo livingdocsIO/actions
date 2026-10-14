@@ -79,7 +79,7 @@ test('ltsMajor and resolve pick the newest match', () => {
 
 test('selectBuild prefers pointer compression only for the default', async () => {
   const trusted = cache()
-  const opts = {arch: 'x64', trusted, temp: trusted}
+  const opts = {arch: 'x64', trusted, temp: trusted, now: Date.parse('2026-10-14')}
   assert.deepEqual(await selectBuild({...opts, nodeVersion: ''}), {
     version: '24.21.0',
     variant: PC_VARIANT
@@ -102,11 +102,30 @@ test('selectBuild prefers pointer compression only for the default', async () =>
   })
   await assert.rejects(
     selectBuild({...opts, nodeVersion: 'lts-1-pc'}),
-    /is 22.1.0, \d+ days behind 22.30.0/
+    /is 22.1.0, newer releases up to 22.30.0 have had none for 34 days/
   )
   await assert.rejects(selectBuild({...opts, nodeVersion: 'lts-5'}), /there is no LTS line 'lts-5'/)
   await assert.rejects(selectBuild({...opts, nodeVersion: '19'}), /no linux-x64 build matches '19'/)
   await assert.rejects(selectBuild({...opts, arch: 'arm64', nodeVersion: '24-pc'}), /x64 only/)
+})
+
+test('selectBuild waits for a pointer-compression build still on its way', async () => {
+  const trusted = cache()
+  const released = {version: 'v24.22.0', date: '2026-10-13', lts: 'Krypton', files: ['linux-x64']}
+  writeFileSync(join(trusted, 'index-x64.json'), JSON.stringify([released, ...official]))
+  const opts = {arch: 'x64', trusted, temp: trusted, nodeVersion: '24-pc'}
+  assert.deepEqual(await selectBuild({...opts, now: Date.parse('2026-10-14')}), {
+    version: '24.21.0',
+    variant: PC_VARIANT
+  })
+  assert.deepEqual(await selectBuild({...opts, nodeVersion: '24'}), {
+    version: '24.22.0',
+    variant: 'x64'
+  })
+  await assert.rejects(
+    selectBuild({...opts, now: Date.parse('2026-10-28')}),
+    /is 24.21.0, newer releases up to 24.22.0 have had none for 15 days/
+  )
 })
 
 test('install takes a complete build from the host cache', async () => {
