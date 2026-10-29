@@ -57,12 +57,12 @@ jobs:
     strategy:
       fail-fast: false
       # job-node is the node a release job sets up before its build, if any.
-      # lts-1 (22.x) comes with npm 10, too old for trusted publishing, so the
+      # 22 comes with npm 10, too old for trusted publishing, so the
       # action installs its own; 24-pc is releasable, so the action uses it.
       matrix:
         include:
           - job-node: ""
-          - job-node: lts-1
+          - job-node: "22"
             node-installed: "true"
           - job-node: 24-pc
             node-installed: "false"
