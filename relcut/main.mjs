@@ -88,7 +88,7 @@ if (trustedPublishing && !jobCanPublish()) {
 
 let bin, version
 try {
-  version = resolveVersion({wanted: input('RELCUT-VERSION')})
+  version = await resolveVersion({wanted: input('RELCUT-VERSION')})
   bin = await installRelcut({dir: join(process.env.RUNNER_TEMP, 'relcut-bin'), version})
 } catch (err) {
   fail(err.message)

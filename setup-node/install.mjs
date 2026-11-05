@@ -13,6 +13,7 @@ import {
   writeFileSync
 } from 'node:fs'
 import {basename, join} from 'node:path'
+import {setTimeout as sleep} from 'node:timers/promises'
 
 export const OFFICIAL = 'https://nodejs.org/dist'
 export const UNOFFICIAL = 'https://unofficial-builds.nodejs.org/download/release'
@@ -98,19 +99,34 @@ export const resolve = (index, variant, spec) =>
 export const hasBuild = (index, variant, version) =>
   index.some((e) => e.version === `v${version}` && e.files.includes(`linux-${variant}`))
 
-async function download(url, timeout) {
-  let error
-  for (let attempt = 0; attempt < 3; attempt++) {
+// Waits 1, 2, 4 and 8 seconds between attempts, unless an error says it is permanent.
+export async function retrying(attempt, {attempts = 5, wait = sleep} = {}) {
+  for (let i = 0; ; i++) {
     try {
-      const res = await fetch(url, {signal: AbortSignal.timeout(timeout)})
-      if (res.ok) return Buffer.from(await res.arrayBuffer())
-      error = new Error(`${url} returned ${res.status}`)
-      if (res.status < 500 && res.status !== 429) break
+      return await attempt()
     } catch (err) {
-      error = err
+      if (err.permanent || i + 1 >= attempts) throw err
+      const ms = 1000 * 2 ** i
+      console.log(`${err.message}, trying again in ${ms / 1000}s`)
+      await wait(ms)
     }
   }
-  throw error
+}
+
+export function download(url, timeout, {fetch = globalThis.fetch, ...retry} = {}) {
+  const failed = (reason) => new Error(`downloading ${url} failed: ${reason}`)
+  const attempt = async () => {
+    let res
+    try {
+      res = await fetch(url, {signal: AbortSignal.timeout(timeout)})
+      if (res.ok) return Buffer.from(await res.arrayBuffer())
+    } catch (err) {
+      throw failed(err.cause?.message ?? err.message)
+    }
+    const permanent = res.status < 500 && res.status !== 429
+    throw Object.assign(failed(`HTTP ${res.status}`), {permanent})
+  }
+  return retrying(attempt, retry)
 }
 
 function indexLoader(trusted, temp) {

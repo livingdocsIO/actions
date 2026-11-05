@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict'
 import {mkdirSync, mkdtempSync, readlinkSync, writeFileSync} from 'node:fs'
+import {createServer} from 'node:http'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {test} from 'node:test'
 import {
   compareVersions,
+  download,
   install,
   installNpm,
   ltsMajor,
@@ -195,4 +197,92 @@ test('installNpm links npm and npx from the host cache', async () => {
   bundled('11.22.0')
   assert.equal(await installNpm({node, env}), undefined)
   assert.deepEqual(await installNpm({npmVersion: '11.21.0', node, env}), npm)
+})
+
+const FILE = 'https://example.test/file'
+const answers = (...list) => {
+  const seen = []
+  const fetch = async (url) => {
+    seen.push(url)
+    const answer = list.shift()
+    if (answer instanceof Error) throw answer
+    if (answer === 200) return {ok: true, status: 200, arrayBuffer: async () => Buffer.from('body')}
+    return {ok: false, status: answer}
+  }
+  return {fetch, seen}
+}
+const recordWaits = () => {
+  const waits = []
+  return {waits, wait: async (ms) => waits.push(ms)}
+}
+
+test('download waits longer before each attempt and names the URL and last status', async () => {
+  const {fetch, seen} = answers(503, 502, 504, 500, 504)
+  const {waits, wait} = recordWaits()
+  await assert.rejects(
+    download(FILE, 1000, {fetch, wait}),
+    /^Error: downloading https:\/\/example\.test\/file failed: HTTP 504$/
+  )
+  assert.deepEqual(waits, [1000, 2000, 4000, 8000])
+  assert.equal(seen.length, 5)
+})
+
+test('download returns the body once a 503 recovers', async () => {
+  const {fetch, seen} = answers(503, 200)
+  const {waits, wait} = recordWaits()
+  assert.equal((await download(FILE, 1000, {fetch, wait})).toString(), 'body')
+  assert.deepEqual(waits, [1000])
+  assert.equal(seen.length, 2)
+})
+
+test('download retries a 429 and a network error', async () => {
+  const {fetch, seen} = answers(
+    429,
+    new TypeError('fetch failed', {cause: new Error('ECONNRESET')}),
+    200
+  )
+  const {waits, wait} = recordWaits()
+  assert.equal((await download(FILE, 1000, {fetch, wait})).toString(), 'body')
+  assert.deepEqual(waits, [1000, 2000])
+  assert.equal(seen.length, 3)
+})
+
+test('download names the cause of a network error', async () => {
+  const {fetch} = answers(new TypeError('fetch failed', {cause: new Error('ECONNRESET')}))
+  await assert.rejects(
+    download(FILE, 1000, {fetch, attempts: 1}),
+    /downloading https:\/\/example\.test\/file failed: ECONNRESET/
+  )
+})
+
+for (const status of [400, 401, 403, 404, 410]) {
+  test(`download fails at once on a ${status}`, async () => {
+    const {fetch, seen} = answers(status)
+    const {waits, wait} = recordWaits()
+    await assert.rejects(download(FILE, 1000, {fetch, wait}), new RegExp(`failed: HTTP ${status}$`))
+    assert.deepEqual(waits, [])
+    assert.equal(seen.length, 1)
+  })
+}
+
+test('download times out a real response whose body stalls, then tries again', async (t) => {
+  let requests = 0
+  const server = createServer((req, res) => {
+    if (requests++ === 0) {
+      res.writeHead(200, {'content-length': '4'})
+      res.write('bo')
+    } else {
+      res.end('body')
+    }
+  })
+  await new Promise((done) => server.listen(0, '127.0.0.1', done))
+  t.after(() => {
+    server.closeAllConnections()
+    server.close()
+  })
+  const {waits, wait} = recordWaits()
+  const url = `http://127.0.0.1:${server.address().port}/`
+  assert.equal((await download(url, 200, {wait})).toString(), 'body')
+  assert.equal(requests, 2)
+  assert.deepEqual(waits, [1000])
 })
