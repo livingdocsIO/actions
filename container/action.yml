@@ -31,6 +31,11 @@ inputs:
   detach:
     description: Run in the background; false waits for the container to exit
     default: 'true'
+  stop-timeout:
+    description: >
+      With detach false, seconds a cancelled job's container has after its stop signal
+      before SIGKILL; the runner kills this step 10 s after cancelling it
+    default: '5'
   logs:
     description: Log lines to print before removing the container
     default: '300'
