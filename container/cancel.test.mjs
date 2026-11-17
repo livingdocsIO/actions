@@ -29,7 +29,7 @@ test(
       await new Promise((resolve, reject) => {
         step.stdout.on('data', (d) => {
           out += d
-          if (out.includes('started')) resolve()
+          if (/^started$/m.test(out)) resolve()
         })
         step.on('exit', () => reject(new Error(`exited before the container started: ${out}`)))
       })

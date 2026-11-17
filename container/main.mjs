@@ -76,10 +76,6 @@ function foreground() {
   const label = inputs.name || imageName(inputs.image)
   const dir = mkdtempSync(path.join(process.env.RUNNER_TEMP || os.tmpdir(), 'container-'))
   const cidfile = path.join(dir, 'cid')
-  const child = spawn('docker', ['run', '--cidfile', cidfile, ...run.args.slice(1)], {
-    env: {...process.env, ...run.env},
-    stdio: 'inherit'
-  })
   let stopping = false
   let exited = false
   const cid = () => {
@@ -107,6 +103,10 @@ function foreground() {
   }
   process.on('SIGINT', () => stop('SIGINT'))
   process.on('SIGTERM', () => stop('SIGTERM'))
+  const child = spawn('docker', ['run', '--cidfile', cidfile, ...run.args.slice(1)], {
+    env: {...process.env, ...run.env},
+    stdio: 'inherit'
+  })
   child.on('error', (err) => {
     console.log(`::error::container: ${err.message}`)
     process.exit(1)
