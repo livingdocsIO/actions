@@ -108,6 +108,13 @@ runs:
         # not pull that repository.
         out="$OUTPUTS" layout=""
         if [ -z "$out" ]; then
+          # Both would need two exporters in one build, which the Docker daemon's
+          # own builder (29.10) gets wrong: gzip layers in the layout, or an index
+          # naming a manifest it does not hold.
+          if [ "$PUSH" = true ] && [ "$LOAD" = true ]; then
+            echo "::error::build: push and load together are not supported; push, then pull the pushed tag where it is needed" >&2
+            exit 1
+          fi
           if [ "$PUSH" = true ]; then
             layout="$(mktemp -d "$RUNNER_TEMP/build.XXXXXX")/image"
             out="type=oci,dest=$layout,tar=false,compression=zstd,compression-level=3,oci-mediatypes=true"
