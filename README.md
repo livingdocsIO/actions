@@ -166,7 +166,10 @@ github-actions-self-hosted.
 - **`actions/cache`** goes to a cache server next to the runners. When that fails
   it counts as a miss, not an error.
 - **Images.** Docker Hub and ghcr.io pulls go through mirrors. `docker build` runs
-  on a shared BuildKit.
+  on a shared BuildKit, or, on a pool set up for it, on the job's own Docker
+  daemon. That one starts empty: only the `build` action's registry cache
+  carries layers from one job to the next, and `RUN --mount=type=cache`
+  directories start empty.
 - **Services.** `services:` and `container:` work but get no docker socket and no
   host mounts, and start before the checkout. Use the `container` action for
   services that need files from the checkout. Its name on the network defaults to
@@ -372,6 +375,7 @@ tests (`context: ./playwright`) and the server from its clone
   Old pins build without cache too.
 - Pushes go through `crane` from an OCI layout. A BuildKit push that mounts
   layers from another repository is refused by Docker Hub OIDC.
+- `push` and `load` together are refused: push, then pull the pushed tag.
 - Provenance defaults to the value of `push` and is always off with `load`.
 - `org.opencontainers.image.version` comes from the first tag, never from
   `package.json`. The created date is the commit time, so rebuilds are
