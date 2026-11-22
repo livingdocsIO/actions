@@ -48,6 +48,68 @@ if [ -z "$ref" ] && [ -n "$candidates" ]; then
   fi
 fi
 
+# actions/checkout's credentials: the extraheader in this clone's config, nowhere else. A
+# placeholder through git, the value through a file rewrite: the token never sits in argv,
+# where the host's ps would show it.
+persist_token() {
+  local dest="$1" token="$2" basic config
+  git -C "$dest" config "http.$GITHUB_SERVER_URL/.extraheader" "Authorization: Basic GHA_TOKEN_PLACEHOLDER"
+  basic=$(printf 'x-access-token:%s' "$token" | base64 | tr -d '\n')
+  echo "::add-mask::$token"
+  echo "::add-mask::$basic"
+  config=$(cat "$dest/.git/config")
+  printf '%s\n' "${config//GHA_TOKEN_PLACEHOLDER/$basic}" > "$dest/.git/config"
+}
+
+# The workspace the runner's pre-job hook seeded from the host's mirror, which the host
+# fetched the job's commit into: the commit actions/checkout would check out for these inputs,
+# as `<what> <ref>`, or nothing when only actions/checkout knows (another ref, a shallow or
+# partial clone, submodules, LFS, a path, a workspace that is not the seed).
+own_seed_target() {
+  local ws="$GITHUB_WORKSPACE" sha="${GITHUB_SHA:-}" gref="${GITHUB_REF:-}"
+  [ "$repo" = "$own" ] && [ -n "$sha" ] || return 0
+  case "$DEST" in ''|.|./|"$ws"|"$ws/") ;; *) return 0 ;; esac
+  [ "${FETCH_DEPTH:-0}" = 0 ] && [ "${SUBMODULES:-false}" = false ] && [ "${LFS:-false}" = false ] || return 0
+  [ -d "$ws/.git" ] && [ "$(git -C "$ws" config --get remote.origin.url)" = "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" ] || return 0
+  git -C "$ws" cat-file -e "$sha^{commit}" 2>/dev/null || return 0
+  if [ "$ref" = "$sha" ]; then
+    echo "commit $sha"
+    return 0
+  fi
+  [ -z "$ref" ] || [ "$ref" = "$gref" ] || return 0
+  case "$gref" in
+    refs/heads/?*) echo "branch ${gref#refs/heads/}" ;;
+    refs/pull/?*) echo "pull ${gref#refs/}" ;;
+    refs/tags/?*)
+      [ "$(git -C "$ws" rev-parse -q --verify "$gref^{commit}")" = "$sha" ] && echo "tag $gref" ;;
+  esac
+  return 0
+}
+
+target=$(own_seed_target)
+if [ -n "$target" ]; then
+  ws="$GITHUB_WORKSPACE"
+  sha="$GITHUB_SHA"
+  [ "${CLEAN:-false}" != true ] || git -C "$ws" clean -ffdxq
+  # As actions/checkout leaves a reused repository: detached first, no local branches.
+  git -C "$ws" update-ref --no-deref HEAD "$sha"
+  git -C "$ws" for-each-ref --format='%(refname:short)' refs/heads/ | while IFS= read -r b; do git -C "$ws" branch -q -D "$b"; done
+  case "$target" in
+    branch\ *)
+      branch="${target#branch }"
+      git -C "$ws" update-ref "refs/remotes/origin/$branch" "$sha"
+      git -C "$ws" checkout -q --force -B "$branch" "refs/remotes/origin/$branch" ;;
+    pull\ *)
+      git -C "$ws" update-ref "refs/remotes/${target#pull }" "$sha"
+      git -C "$ws" checkout -q --force --detach "refs/remotes/${target#pull }" ;;
+    *) git -C "$ws" checkout -q --force --detach "$sha" ;;
+  esac
+  [ "${PERSIST_CREDENTIALS:-false}" != true ] || persist_token "$ws" "$TOKEN"
+  echo "Checked out $REPOSITORY at $sha from the workspace the runner seeded, without fetching"
+  printf 'ref=%s\nseeded=true\ngranted=false\n' "$ref" >> "$GITHUB_OUTPUT"
+  exit 0
+fi
+
 if $seeded; then
   if [ -z "$DEST" ]; then
     echo "::error::checkout: give $REPOSITORY a path; the workspace root holds $GITHUB_REPOSITORY"
@@ -89,14 +151,7 @@ if $seeded; then
       token=$(cat "$token_dir/.consumed-$token_name")
     fi
     if [ -n "$token" ]; then
-      # A placeholder through git, the value through a file rewrite: the token
-      # never sits in argv, where the host's ps would show it.
-      git -C "$dest" config "http.$GITHUB_SERVER_URL/.extraheader" "Authorization: Basic GHA_TOKEN_PLACEHOLDER"
-      basic=$(printf 'x-access-token:%s' "$token" | base64 | tr -d '\n')
-      echo "::add-mask::$token"
-      echo "::add-mask::$basic"
-      config=$(cat "$dest/.git/config")
-      printf '%s\n' "${config//GHA_TOKEN_PLACEHOLDER/$basic}" > "$dest/.git/config"
+      persist_token "$dest" "$token"
       granted=true
     elif [ "$REQUIRED" = false ]; then
       echo "::notice::checkout: the runner minted no token for $REPOSITORY ($PERMISSIONS); its \"Set up runner\" log says why. The clone is read-only, granted=false"

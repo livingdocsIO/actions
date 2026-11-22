@@ -208,6 +208,15 @@ livingdocs-editor (`editor`) and livingdocs-framework (`framework`).
 Every job starts with it. It fetches all history and tags, which
 `semantic-release` and `semantic-release-check` need.
 
+The job's own repository is usually not fetched at all: the runner seeds the
+workspace with a full clone that holds the job's commit, fetched by the host
+when its mirror lacked it, and `checkout` checks that out locally as
+`actions/checkout` would (the branch at the commit for a push, detached for a
+tag, a pull request or a commit). Only with the defaults for `ref`,
+`fetch-depth`, `submodules`, `lfs` and `path`; `ref` may also be the commit or
+`github.ref`. Anything else, or a seed without the commit, runs
+`actions/checkout`.
+
 Other repositories of the organization are checked out from the runner's
 clone, e.g. the server for the framework's downstream tests
 (`framework/.github/workflows/test.yml`). `ref-preference` takes the first
