@@ -1,7 +1,10 @@
 name: Checkout
 description: >
   actions/checkout for our self-hosted runners. It fetches all history and tags,
-  and does not keep credentials unless `persist-credentials` is true.
+  and does not keep credentials unless `persist-credentials` is true. When the
+  runner seeded the workspace with the job's commit and the inputs ask for what
+  actions/checkout would check out by default, it checks out locally and fetches
+  nothing.
 
 inputs:
   repository:
@@ -70,6 +73,11 @@ runs:
         DEST: ${{ inputs.path }}
         PERMISSIONS: ${{ inputs.permissions }}
         REQUIRED: ${{ inputs.required }}
+        CLEAN: ${{ inputs.clean }}
+        FETCH_DEPTH: ${{ inputs.fetch-depth }}
+        PERSIST_CREDENTIALS: ${{ inputs.persist-credentials }}
+        SUBMODULES: ${{ inputs.submodules }}
+        LFS: ${{ inputs.lfs }}
       run: '"$GITHUB_ACTION_PATH/resolve.sh"'
 
     - if: steps.resolve.outputs.seeded != 'true'
