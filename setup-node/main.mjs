@@ -2,12 +2,15 @@ import {spawnSync} from 'node:child_process'
 import {appendFileSync, readFileSync} from 'node:fs'
 import {delimiter, join} from 'node:path'
 import {install, installNpm, SetupError, writeNpmrc} from './install.mjs'
+import {flag, npmInstall} from './npm-install.mjs'
 
 const input = (name) => (process.env[`INPUT_${name.toUpperCase()}`] ?? '').trim()
 const append = (file, lines) =>
   appendFileSync(process.env[file], lines.map((l) => `${l}\n`).join(''))
 
 try {
+  const installs = flag('install', input('install'))
+  const ignoreScripts = flag('ignore-scripts', input('ignore-scripts'))
   const node = await install({
     nodeVersion: input('node-version'),
     nodeVersionFile: input('node-version-file')
@@ -29,6 +32,15 @@ try {
 
   const npmrc = writeNpmrc()
   if (npmrc) append('GITHUB_ENV', [`NPM_CONFIG_GLOBALCONFIG=${npmrc}`])
+  if (installs) {
+    await npmInstall({
+      bins,
+      npmrc,
+      token: input('npm-token') || process.env.NPM_TOKEN || '',
+      ignoreScripts,
+      workingDirectory: input('working-directory')
+    })
+  }
 } catch (err) {
   console.log(`::error::setup-node: ${err instanceof SetupError ? err.message : err.stack}`)
   process.exit(1)
