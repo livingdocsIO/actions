@@ -272,6 +272,36 @@ again after a second `setup-node` with `node-version: lts-1`.
   that run npm on the runner set `NPM_TOKEN: ${{ secrets.NPM_TOKEN_READONLY }}`,
   and install with `npm ci --ignore-scripts`.
 
+`install: true` runs `npm ci` in the same step, the way relcut's `prepare` does:
+
+```yaml
+- uses: livingdocsIO/actions/setup-node@<sha>
+  with:
+    install: true
+    npm-token: ${{ secrets.NPM_TOKEN_READONLY }}
+```
+
+- `npm ci --ignore-scripts` runs with the read token and runs no script. The
+  token reaches npm as `NPM_TOKEN` through a temporary user npmrc for
+  registry.npmjs.org, so a repository `.npmrc` naming `${NPM_TOKEN}` works too.
+- Then `npm rebuild` runs the install scripts of the package and its
+  dependencies, and `npm run prepare` the package's prepare, without any
+  credential: every variable whose name holds `TOKEN`, `SECRET`, `PASSWORD` or
+  `_AUTH` is empty, the step's inputs are gone, and the action zeroes them in
+  its own `/proc/<pid>/environ` first.
+- The scripts get none of the runner's `GITHUB_ENV`, `GITHUB_PATH`,
+  `GITHUB_OUTPUT`, `GITHUB_STATE` and `GITHUB_STEP_SUMMARY`. A script that
+  writes one anyway fails the step and the file is put back. Workflow commands
+  are stopped while npm prints.
+- A script that leaves a process running in its process group fails the step,
+  and the process is killed. A process that left the group survives.
+- Scripts refuse to run while the checkout's git config holds credentials, such
+  as `persist-credentials: true`.
+- `ignore-scripts: true` stops after the install. Use it in jobs with
+  `id-token: write` or a publish token in `env:`.
+- On a host with `kernel.yama.ptrace_scope` 0, any process of the job's user
+  can read another's memory, including the runner's. No step can guard against that.
+
 ### container
 
 Starts a service on the job network, removed in the post step. Use it instead
