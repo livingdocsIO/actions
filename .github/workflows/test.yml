@@ -284,6 +284,7 @@ jobs:
           server-url: file://${{ runner.temp }}/remote
           repository: test/site
           token: ''
+          request-build: false
           message: 'docs: first'
       - run: rm "$PAGES_SITE/old.html" && echo new > "$PAGES_SITE/new.html"
       - id: keep
@@ -293,6 +294,7 @@ jobs:
           server-url: file://${{ runner.temp }}/remote
           repository: test/site
           token: ''
+          request-build: false
       - id: same
         uses: ./gh-pages
         with:
@@ -300,6 +302,7 @@ jobs:
           server-url: file://${{ runner.temp }}/remote
           repository: test/site
           token: ''
+          request-build: false
       - id: clean
         uses: ./gh-pages
         with:
@@ -307,6 +310,7 @@ jobs:
           server-url: file://${{ runner.temp }}/remote
           repository: test/site
           token: ''
+          request-build: false
           clean: true
       - name: the branch was created, kept old files, skipped an empty commit and cleaned
         env:
@@ -326,6 +330,22 @@ jobs:
           test "$(files gh-pages)" = "index.html new.html" || fail "cleaned: $(files gh-pages)"
           test "$(git --git-dir "$PAGES_REMOTE" rev-parse gh-pages)" = "$CLEAN_COMMIT" || fail "commit output is not the branch"
           test "$(git --git-dir "$PAGES_REMOTE" rev-list --count gh-pages)" = 3 || fail "expected 3 commits"
+      - name: a stand-in gh records the Pages build request
+        run: |
+          mkdir "$RUNNER_TEMP/bin"
+          printf '#!/bin/sh\necho "$*" >> "%s/gh.log"\necho built\n' "$RUNNER_TEMP" > "$RUNNER_TEMP/bin/gh"
+          chmod +x "$RUNNER_TEMP/bin/gh"
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+          echo build > "$PAGES_SITE/build.html"
+      - id: build
+        uses: ./gh-pages
+        with:
+          directory: ${{ runner.temp }}/site
+          server-url: file://${{ runner.temp }}/remote
+          repository: test/site
+          token: ''
+      - name: the push asked for a Pages build of the repository
+        run: test "$(cat "$RUNNER_TEMP/gh.log")" = "api -X POST repos/test/site/pages/builds --jq .status"
 
   mkcert:
     name: mkcert
