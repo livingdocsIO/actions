@@ -42,3 +42,10 @@ git commit -q --no-verify -m "$MESSAGE"
 git push -q origin "HEAD:refs/heads/$BRANCH"
 echo "gh-pages: pushed $(git rev-parse --short HEAD) to $BRANCH"
 printf 'pushed=true\ncommit=%s\n' "$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+[ "$REQUEST_BUILD" = true ] || exit 0
+if ! status=$(GH_TOKEN=$TOKEN gh api -X POST "repos/$REPOSITORY/pages/builds" --jq .status 2>&1); then
+  echo "::error::gh-pages: pushed, but GitHub refused the Pages build: $status. The token needs pages: write."
+  exit 1
+fi
+echo "gh-pages: requested a Pages build, $status"
