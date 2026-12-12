@@ -12,6 +12,7 @@ job tokens, repository clones, caches and the job's docker network.
 | [`checkout`](checkout/action.yml) | `actions/checkout` with full history and tags, no persisted credentials, and clones of other repositories |
 | [`container`](container/action.yml) | Runs a container on the job network, removed in the post step. Use it instead of `services:` when the service needs files from the checkout |
 | [`dependency-policy`](dependency-policy/action.yml) | Fails a pull request on a dependency whose `engines.node` does not cover the package's own, or whose license is not on the allowlist, configured in `.github/dependency-policy.json` |
+| [`gh-pages`](gh-pages/action.yml) | Commits a directory onto the branch GitHub Pages serves and pushes it; a protected branch needs a token from `token` |
 | [`mkcert`](mkcert/action.yml) | Throwaway CA with server and client certificates for TLS tests |
 | [`npm-tag-latest`](npm-tag-latest/action.yml) | Moves npm `latest` to the current Livingdocs release branch |
 | [`patch-vulnerabilities`](patch-vulnerabilities/action.yml) | `npm audit fix` in every directory with a lockfile, committed through the API so the commit is signed, with the fixed and remaining vulnerabilities per lockfile on the pull request and the job summary |

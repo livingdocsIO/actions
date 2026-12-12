@@ -1,0 +1,65 @@
+name: GitHub Pages branch
+description: >
+  Commits a directory onto a branch GitHub Pages serves, gh-pages by default,
+  and pushes it. Creates the branch when it is missing. Commits nothing when the
+  branch already has the files.
+
+inputs:
+  directory:
+    description: Directory whose contents are published at the branch's root
+    required: true
+  branch:
+    description: The branch Pages serves
+    default: gh-pages
+  clean:
+    description: >
+      true: remove the branch's files that are not in `directory`. By default
+      they stay, so older pages keep their links.
+    default: 'false'
+  message:
+    description: Commit message
+    default: 'docs: publish ${{ github.sha }}'
+  token:
+    description: >
+      Token that can push to the branch. The job's token is enough for an
+      unprotected branch; for a protected one, read a `contents: write` token
+      with `livingdocsIO/actions/token` and let the App bypass the branch's rules.
+    default: ${{ github.token }}
+  repository:
+    description: Repository as owner/name
+    default: ${{ github.repository }}
+  server-url:
+    description: Where the repository is served
+    default: ${{ github.server_url }}
+  author-name:
+    description: Commit author name
+    default: livingdocs-machine
+  author-email:
+    description: Commit author email
+    default: machine@livingdocs.io
+
+outputs:
+  pushed:
+    description: true when a commit was pushed
+    value: ${{ steps.publish.outputs.pushed }}
+  commit:
+    description: The branch's commit after the step
+    value: ${{ steps.publish.outputs.commit }}
+
+runs:
+  using: composite
+  steps:
+    - id: publish
+      shell: bash
+      env:
+        DIRECTORY: ${{ inputs.directory }}
+        BRANCH: ${{ inputs.branch }}
+        CLEAN: ${{ inputs.clean }}
+        MESSAGE: ${{ inputs.message }}
+        TOKEN: ${{ inputs.token }}
+        REMOTE: ${{ inputs.server-url }}/${{ inputs.repository }}.git
+        GIT_AUTHOR_NAME: ${{ inputs.author-name }}
+        GIT_AUTHOR_EMAIL: ${{ inputs.author-email }}
+        GIT_COMMITTER_NAME: ${{ inputs.author-name }}
+        GIT_COMMITTER_EMAIL: ${{ inputs.author-email }}
+      run: '"$GITHUB_ACTION_PATH/publish.sh"'

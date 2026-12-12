@@ -263,6 +263,71 @@ jobs:
             && { echo "::error::attestation manifest despite provenance: false"; exit 1; }
           echo "provenance present by default, absent when asked"
 
+  gh-pages:
+    name: gh-pages
+    if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name != github.repository
+    runs-on: self-hosted
+    timeout-minutes: 10
+    env:
+      REMOTE: ${{ runner.temp }}/remote/test/site.git
+      SITE: ${{ runner.temp }}/site
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - run: |
+          git init -q --bare "$REMOTE"
+          mkdir "$SITE" && echo index > "$SITE/index.html" && echo old > "$SITE/old.html"
+      - id: create
+        uses: ./gh-pages
+        with:
+          directory: ${{ runner.temp }}/site
+          server-url: file://${{ runner.temp }}/remote
+          repository: test/site
+          token: ''
+          message: 'docs: first'
+      - run: rm "$SITE/old.html" && echo new > "$SITE/new.html"
+      - id: keep
+        uses: ./gh-pages
+        with:
+          directory: ${{ runner.temp }}/site
+          server-url: file://${{ runner.temp }}/remote
+          repository: test/site
+          token: ''
+      - id: same
+        uses: ./gh-pages
+        with:
+          directory: ${{ runner.temp }}/site
+          server-url: file://${{ runner.temp }}/remote
+          repository: test/site
+          token: ''
+      - id: clean
+        uses: ./gh-pages
+        with:
+          directory: ${{ runner.temp }}/site
+          server-url: file://${{ runner.temp }}/remote
+          repository: test/site
+          token: ''
+          clean: true
+      - name: the branch was created, kept old files, skipped an empty commit and cleaned
+        env:
+          CREATE: ${{ steps.create.outputs.pushed }}
+          KEEP: ${{ steps.keep.outputs.pushed }}
+          KEEP_COMMIT: ${{ steps.keep.outputs.commit }}
+          SAME: ${{ steps.same.outputs.pushed }}
+          SAME_COMMIT: ${{ steps.same.outputs.commit }}
+          CLEAN: ${{ steps.clean.outputs.pushed }}
+          CLEAN_COMMIT: ${{ steps.clean.outputs.commit }}
+        run: |
+          fail() { echo "::error::$*"; exit 1; }
+          files() { git --git-dir "$REMOTE" ls-tree --name-only "$1" | paste -sd' ' -; }
+          test "$CREATE $KEEP $SAME $CLEAN" = "true true false true" || fail "pushed: $CREATE $KEEP $SAME $CLEAN"
+          test "$SAME_COMMIT" = "$KEEP_COMMIT" || fail "an unchanged publish moved the branch"
+          test "$(files "$KEEP_COMMIT")" = "index.html new.html old.html" || fail "kept: $(files "$KEEP_COMMIT")"
+          test "$(files gh-pages)" = "index.html new.html" || fail "cleaned: $(files gh-pages)"
+          test "$(git --git-dir "$REMOTE" rev-parse gh-pages)" = "$CLEAN_COMMIT" || fail "commit output is not the branch"
+          test "$(git --git-dir "$REMOTE" rev-list --count gh-pages)" = 3 || fail "expected 3 commits"
+
   mkcert:
     name: mkcert
     if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name != github.repository
