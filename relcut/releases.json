@@ -1,0 +1,8 @@
+{
+  "1.0.4": {
+    "aarch64-apple-darwin": "58493ebb531c801c61ed3e6669703483ca4cabf8234907d0641f80c4719ecb00",
+    "aarch64-unknown-linux-musl": "1344dcf35a0b0d496d7e3cae12c9583beadfa270950cf5fdf71758d25b93e6b8",
+    "x86_64-apple-darwin": "afc5ef829e68a117f743d6399264c6823a24d45b49d921474273e43886327eb0",
+    "x86_64-unknown-linux-musl": "0f3048dac4ee2a6e9f70300eb5af10d41292c69bad088d9b6a7c697a4ab02803"
+  }
+}

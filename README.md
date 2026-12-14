@@ -12,7 +12,6 @@ job tokens, repository clones, caches and the job's docker network.
 | [`checkout`](checkout/action.yml) | `actions/checkout` with full history and tags, no persisted credentials, and clones of other repositories |
 | [`container`](container/action.yml) | Runs a container on the job network, removed in the post step. Use it instead of `services:` when the service needs files from the checkout |
 | [`dependency-policy`](dependency-policy/action.yml) | Fails a pull request on a dependency whose `engines.node` does not cover the package's own, or whose license is not on the allowlist, configured in `.github/dependency-policy.json` |
-| [`gh-pages`](gh-pages/action.yml) | Commits a directory onto the branch GitHub Pages serves, pushes it and requests the Pages build the job token's push does not start; a protected branch needs a token from `token` |
 | [`mkcert`](mkcert/action.yml) | Throwaway CA with server and client certificates for TLS tests |
 | [`npm-tag-latest`](npm-tag-latest/action.yml) | Moves npm `latest` to the current Livingdocs release branch |
 | [`patch-vulnerabilities`](patch-vulnerabilities/action.yml) | `npm audit fix` in every directory with a lockfile, committed through the API so the commit is signed, with the fixed and remaining vulnerabilities per lockfile on the pull request and the job summary |
@@ -523,8 +522,9 @@ token can publish, but not change dist-tags.
 
 [relcut](https://github.com/marcbachmann/relcut) releases from conventional
 commits: version, tag, npm and the GitHub release, one static binary without
-plugins. This copy installs the newest relcut 1.x release, checked against the
-release's SHA256SUMS, and keeps what the `semantic-release` action did for our
+plugins. This copy installs the newest relcut 1.x release pinned in
+[`relcut/releases.json`](relcut/releases.json), checked against the sha256 there,
+and keeps what the `semantic-release` action did for our
 repositories, so it can take that step's place:
 
 ```yaml
@@ -543,10 +543,11 @@ repositories, so it can take that step's place:
   action installs a node for the release.
 - Its `prepare` runs `npm ci --ignore-scripts` and `npm pack` itself. Pass
   `npm-install-token` when the dependencies need one.
-- Every run takes the newest 1.x release, so a relcut fix reaches every
-  repository without a pin bump here and in its workflows. The releases are
-  immutable: a version that is out cannot change. `relcut-version: 1.0.1`
-  holds a repository on one version.
+- Every run takes the newest 1.x release in `relcut/releases.json`, so a relcut
+  fix reaches every repository with a pin bump here, not in its workflows. The
+  pin-update workflow opens that pull request for each new release.
+  `relcut-version: 1.0.4` holds a repository on one version, which must be in
+  `relcut/releases.json`: any other fails the step.
 
 `command: check` replaces `semantic-release-check` on pull requests. It needs
 no node, so the job skips `setup-node`:
