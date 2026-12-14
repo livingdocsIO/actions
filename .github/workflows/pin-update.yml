@@ -1,0 +1,149 @@
+name: Pin update
+
+# Opens a pull request when relcut or crane has a release newer than its pin in
+# relcut/releases.json or build/crane.json, with the checks of its assets in the
+# body. It never merges: a CODEOWNER review is the trust step.
+on:
+  schedule:
+    - cron: "0 4 * * *"
+  workflow_dispatch:
+    inputs:
+      dry-run:
+        description: Check and print the diff, open no pull request
+        type: boolean
+        default: false
+  pull_request:
+    paths: [.github/pin-update.sh, .github/workflows/pin-update.yml]
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: Check ${{ matrix.tool }}
+    # GitHub-hosted: the assets are checked away from the self-hosted runners.
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        tool: [relcut, crane]
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - run: echo "ASSETS=$RUNNER_TEMP/assets" >> "$GITHUB_ENV"
+
+      # On a pull request: a pin one release behind is bumped to the pinned
+      # release, which must give the committed pin, and tampered assets fail.
+      - if: github.event_name == 'pull_request'
+        env:
+          TOOL: ${{ matrix.tool }}
+        run: |
+          file=$([ "$TOOL" = relcut ] && echo relcut/releases.json || echo build/crane.json)
+          if [ "$TOOL" = relcut ]; then
+            VERSION=v$(jq -r 'keys | sort_by(split(".") | map(tonumber)) | last' "$file")
+            jq --arg v "${VERSION#v}" 'del(.[$v]) | . + {"1.0.0": .[$v]}' "$file" > "$file.old"
+          else
+            VERSION=$(jq -r .version "$file")
+            jq '.version = "v0.0.0"' "$file" > "$file.old"
+          fi
+          export VERSION
+          mv "$file.old" "$file"
+          .github/pin-update.sh "$TOOL" 
+          grep -q "changed=true" "$GITHUB_OUTPUT" || { echo "::error::the bump reported no change"; exit 1; }
+          if [ "$TOOL" = relcut ]; then jq 'del(.["1.0.0"])' "$file" > "$file.new" && mv "$file.new" "$file"; fi
+          git diff --exit-code
+
+          fails () {
+            if .github/pin-update.sh "$TOOL" > "$RUNNER_TEMP/fault.log" 2>&1; then cat "$RUNNER_TEMP/fault.log"; echo "::error::$1 passed"; exit 1; fi
+            cat "$RUNNER_TEMP/fault.log"
+            grep -q "$2" "$RUNNER_TEMP/fault.log" || { echo "::error::$1 failed for another reason"; exit 1; }
+            git diff --exit-code
+          }
+          if [ "$TOOL" = crane ]; then
+            # A genuine provenance, of another release.
+            cp "$ASSETS/multiple.intoto.jsonl" "$RUNNER_TEMP/provenance.jsonl"
+            gh release download v0.22.0 -R google/go-containerregistry -p multiple.intoto.jsonl -O "$ASSETS/multiple.intoto.jsonl" --clobber
+            fails "crane with the provenance of v0.22.0" "fails its SLSA provenance"
+            cp "$RUNNER_TEMP/provenance.jsonl" "$ASSETS/multiple.intoto.jsonl"
+          fi
+          asset=$([ "$TOOL" = relcut ] && echo relcut-x86_64-unknown-linux-musl || echo go-containerregistry_Linux_x86_64.tar.gz)
+          printf x >> "$ASSETS/$asset"
+          fails "a tampered $asset" "$asset hashes to"
+
+      - id: check
+        if: github.event_name != 'pull_request'
+        run: .github/pin-update.sh "${{ matrix.tool }}"
+
+      - if: steps.check.outputs.changed == 'true'
+        env:
+          TOOL: ${{ matrix.tool }}
+          VERSION: ${{ steps.check.outputs.version }}
+        run: |
+          mkdir pin
+          cp "$([ "$TOOL" = relcut ] && echo relcut/releases.json || echo build/crane.json)" pin/
+          cp "$ASSETS/body.md" pin/
+          echo "$VERSION" > pin/version
+          cat pin/body.md >> "$GITHUB_STEP_SUMMARY"
+      - if: steps.check.outputs.changed == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: pin-${{ matrix.tool }}
+          path: pin
+          retention-days: 7
+
+  open:
+    name: Open pull requests
+    needs: check
+    if: github.event_name != 'pull_request' && !inputs.dry-run
+    # The runner's token: a pull request opened with GITHUB_TOKEN starts no
+    # workflows, so its checks would never report.
+    runs-on: self-hosted
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - id: pins
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          names=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts" -q '[.artifacts[].name | select(startswith("pin-"))] | join(" ")')
+          echo "names=$names" >> "$GITHUB_OUTPUT"
+      - if: steps.pins.outputs.names != ''
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: pin-*
+          path: ${{ runner.temp }}/pins
+      - id: token
+        if: steps.pins.outputs.names != ''
+        uses: livingdocsIO/actions/token@affab7d1b44619991fedb16d07e2ebf6cd8ef4e2
+        with: { repositories: livingdocsIO/actions, permissions: "contents: write, pull-requests: write" }
+      - if: steps.pins.outputs.names != ''
+        uses: livingdocsIO/actions/checkout@affab7d1b44619991fedb16d07e2ebf6cd8ef4e2
+      - if: steps.pins.outputs.names != ''
+        env:
+          GH_TOKEN: ${{ steps.token.outputs.token }}
+          NAMES: ${{ steps.pins.outputs.names }}
+        run: |
+          for name in $NAMES; do
+            tool=${name#pin-} dir="$RUNNER_TEMP/pins/$name"
+            file=$([ "$tool" = relcut ] && echo relcut/releases.json || echo build/crane.json)
+            version=$(cat "$dir/version")
+            branch="pin-update/$tool"
+            title="fix($tool): pin $tool $version"
+            git checkout -B "$branch" "$GITHUB_SHA"
+            cp "$dir/$(basename "$file")" "$file"
+            git add "$file"
+            git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+              -c commit.gpgsign=false commit -m "$title"
+            git push --force "https://x-access-token:$GH_TOKEN@github.com/$GITHUB_REPOSITORY.git" "HEAD:refs/heads/$branch"
+            number=$(gh pr list --head "$branch" --state open --json number -q '.[0].number')
+            if [ -n "$number" ]; then
+              gh pr edit "$number" --title "$title" --body-file "$dir/body.md"
+            else
+              gh pr create --base main --head "$branch" --title "$title" --body-file "$dir/body.md"
+            fi
+          done
