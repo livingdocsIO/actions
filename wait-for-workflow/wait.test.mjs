@@ -118,6 +118,33 @@ const waitOn = (get, lines, slept) =>
     sleep: async () => slept.push(1)
   })
 
+test('wait takes the run of its own branch, not a newer one of the same commit', async () => {
+  const runs = [
+    {...run('completed', 'cancelled'), head_branch: 'bump/release-2026-07'},
+    {...run('completed', 'success'), head_branch: 'feat/x'}
+  ]
+  const get = async (path) => {
+    const query = new URL(path, 'https://gh').searchParams
+    const branch = query.get('branch')
+    return {
+      workflow_runs: runs
+        .filter((r) => !branch || r.head_branch === branch)
+        .slice(0, Number(query.get('per_page')))
+    }
+  }
+  const args = {
+    get,
+    workflow: 'test.yml',
+    sha: 'abc1234',
+    event: 'push',
+    interval: 1,
+    log: () => {},
+    sleep: async () => assert.fail('slept')
+  }
+  assert.equal(await wait({...args, branch: 'feat/x'}), 'succeeded')
+  assert.equal(await wait({...args, branch: ''}), 'failed')
+})
+
 test('wait stops once the branch moved past the commit', async () => {
   const {get, calls} = fake([
     {workflow_runs: [run('in_progress', null)]},

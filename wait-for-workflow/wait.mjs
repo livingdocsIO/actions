@@ -47,12 +47,14 @@ export function api({url, repository, token, sleep, fetch = globalThis.fetch, re
 
 export async function wait({get, workflow, job, sha, event, branch = '', interval, log, sleep}) {
   const label = job ? `${workflow} / ${job}` : workflow
+  // Branches can share a commit, and a run cancelled on another one says nothing about this one.
+  const onBranch = branch ? `&branch=${encodeURIComponent(branch)}` : ''
   log(`wait-for-workflow: waiting for ${label} on ${sha}`)
 
   let seen = ''
   for (;;) {
     const runs = await get(
-      `actions/workflows/${workflow}/runs?head_sha=${sha}&event=${event}&per_page=1`
+      `actions/workflows/${workflow}/runs?head_sha=${sha}&event=${event}${onBranch}&per_page=1`
     )
     const run = runs.workflow_runs?.[0]
     const jobs =
