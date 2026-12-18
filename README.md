@@ -716,6 +716,9 @@ permissions:
   auto-merge" and "Allow GitHub Actions to create and approve pull requests" in
   the repository's settings, and a ruleset with a required status check on
   `base`. If one is missing, the run warns and a person has to approve or merge.
+- A pull request that does not merge itself gets a reviewer. GitHub asks the code
+  owners of the changed files; if those have none, the action asks one of the
+  owners named anywhere in `CODEOWNERS`, a team only if it names no person.
 - "Nothing to fix automatically" next to a package whose fix is `npm audit fix`
   is npm's own contradiction: the package is bundled inside another one, e.g.
   under `node_modules/npm/node_modules`, and only a newer parent removes it.

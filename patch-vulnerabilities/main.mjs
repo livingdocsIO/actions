@@ -1,5 +1,5 @@
 import {execFile} from 'node:child_process'
-import {appendFileSync, readFileSync} from 'node:fs'
+import {appendFileSync, existsSync, readFileSync} from 'node:fs'
 import {join} from 'node:path'
 import {promisify} from 'node:util'
 import {
@@ -11,7 +11,9 @@ import {
   input,
   lockfile,
   pullRequest,
-  report
+  report,
+  requestReview,
+  reviewers
 } from './patch.mjs'
 
 const run = promisify(execFile)
@@ -45,6 +47,14 @@ async function npmJson(args, cwd, env) {
       `npm ${args.join(' ')} printed no JSON: ${(stderr || stdout).trim().slice(-2000)}`
     )
   }
+}
+
+// GitHub reads the first of these that exists, on the base the checkout is on.
+function codeowners() {
+  const file = ['.github/CODEOWNERS', 'CODEOWNERS', 'docs/CODEOWNERS']
+    .map((path) => join(workspace, path))
+    .find(existsSync)
+  return file ? readFileSync(file, 'utf8') : ''
 }
 
 const manifests = ['package.json', 'package-lock.json']
@@ -145,15 +155,29 @@ try {
     const body = `${pullRequestCards.join('\n')}\n---\n\nOpened by [patch-vulnerabilities](${runUrl}) from \`${parent.slice(0, 7)}\` on \`${base}\`.\n`
     const pr = await pullRequest({gh, base, branch, title, body})
     status = `Pull request [#${pr.number}](${pr.url}) ${pr.created ? 'opened' : 'updated'} with commit [\`${made.oid.slice(0, 7)}\`](${made.url}) on \`${branch}\`.`
+    let merges = false
     if (input('auto-merge') !== 'false') {
       try {
         await autoMerge({gh, approver: client(input('approve-token')), base, pr, oid: made.oid})
+        merges = true
         status += ' It is approved and merges once the required checks pass.'
       } catch (err) {
         log(
           `::warning::patch-vulnerabilities: the pull request needs a person to approve or merge it: ${err.message}`
         )
         status += ' It needs a person to approve or merge it, see the warning of the run.'
+      }
+    }
+    if (!merges && !pr.reviewRequested) {
+      const candidates = reviewers(
+        codeowners(),
+        files.map((file) => file.path)
+      )
+      try {
+        if (candidates.length)
+          status += ` Review requested from ${await requestReview({gh, pr, candidates})}.`
+      } catch (err) {
+        log(`::warning::patch-vulnerabilities: no code owner could be asked: ${err.message}`)
       }
     }
     output('commit', made.oid)

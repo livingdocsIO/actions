@@ -8,7 +8,9 @@ import {
   directories,
   github,
   pullRequest,
-  report
+  report,
+  requestReview,
+  reviewers
 } from './patch.mjs'
 
 test('directories lists where a tracked package-lock.json lives, root first', () => {
@@ -229,7 +231,7 @@ test('pullRequest reuses the open pull request of the branch, or opens one', asy
       title: 'T',
       body: 'B'
     }),
-    {id: 'PR_7', number: 7, url: 'https://gh/pull/7', created: false}
+    {id: 'PR_7', number: 7, url: 'https://gh/pull/7', created: false, reviewRequested: false}
   )
   assert.equal(
     existing.calls[0].url,
@@ -244,7 +246,7 @@ test('pullRequest reuses the open pull request of the branch, or opens one', asy
   const fresh = fakeGithub([[], {node_id: 'PR_8', number: 8, html_url: 'https://gh/pull/8'}])
   assert.deepEqual(
     await pullRequest({gh: fresh.gh, base: 'main', branch: 'security/main', title: 'T', body: 'B'}),
-    {id: 'PR_8', number: 8, url: 'https://gh/pull/8', created: true}
+    {id: 'PR_8', number: 8, url: 'https://gh/pull/8', created: true, reviewRequested: false}
   )
   assert.deepEqual(fresh.calls[1].body, {
     title: 'T',
@@ -305,6 +307,77 @@ test('autoMerge does not approve when auto-merge cannot be enabled', async () =>
     /Auto merge is not allowed/
   )
   assert.equal(approver.calls.length, 0)
+})
+
+test('pullRequest says when a review is already requested', async () => {
+  const open = {node_id: 'PR_7', number: 7, html_url: 'https://gh/pull/7'}
+  const {gh} = fakeGithub([[200, [open]], {...open, requested_reviewers: [{login: 'ann'}]}])
+  const made = await pullRequest({gh, base: 'main', branch: 'security/main', title: 't', body: 'b'})
+  assert.equal(made.reviewRequested, true)
+})
+
+const owners = `# main reviewers
+*  @ann @acme/web ben@example.com # everyone
+/package.json
+/package-lock.json
+/tools/package.json
+`
+
+test('reviewers names every owner when the changed files have none', () => {
+  assert.deepEqual(reviewers(owners, ['package.json', 'package-lock.json']), ['ann', 'acme/web'])
+  assert.deepEqual(reviewers('.github/ @ann @ben\n', ['package-lock.json']), ['ann', 'ben'])
+})
+
+test('reviewers names nobody when GitHub asks the owner of a changed file', () => {
+  assert.deepEqual(reviewers(owners, ['package.json', 'tools/package-lock.json']), [])
+  assert.deepEqual(reviewers('', ['package.json']), [])
+})
+
+test('reviewers matches the patterns of CODEOWNERS', () => {
+  const owned = (pattern, path) => !reviewers(`${pattern} @ann`, [path]).length
+  for (const [pattern, path, expected] of [
+    ['package.json', 'server/package.json', true],
+    ['/package.json', 'server/package.json', false],
+    ['package.json', 'packageXjson', false],
+    ['server/', 'app/server/package.json', true],
+    ['/server/', 'app/server/package.json', false],
+    ['/server', 'server/package.json', true],
+    ['server/*', 'server/package.json', true],
+    ['server/*', 'server/app/package.json', false],
+    ['server/**', 'server/app/package.json', true],
+    ['**/app/package.json', 'server/app/package.json', true],
+    ['*.json', 'server/package.json', true],
+    ['*.js', 'package.json', false]
+  ])
+    assert.equal(owned(pattern, path), expected, `${pattern} on ${path}`)
+})
+
+test('requestReview asks one person, by the number of the pull request', async () => {
+  const {gh, calls} = fakeGithub([[201, {}]])
+  const candidates = ['acme/web', 'ann', 'ben']
+  assert.equal(await requestReview({gh, pr: {number: 7}, candidates}), 'ben')
+  assert.deepEqual(calls, [
+    {
+      method: 'POST',
+      url: 'https://api.gh/repos/livingdocsIO/editor/pulls/7/requested_reviewers',
+      body: {reviewers: ['ben']}
+    }
+  ])
+})
+
+test('requestReview asks the next one when GitHub refuses', async () => {
+  const {gh, calls} = fakeGithub([
+    [422, {message: 'not a collaborator'}],
+    [201, {}]
+  ])
+  assert.equal(await requestReview({gh, pr: {number: 7}, candidates: ['ann', 'ben']}), 'ann')
+  assert.equal(calls.length, 2)
+})
+
+test('requestReview asks a team only when there is no person', async () => {
+  const {gh, calls} = fakeGithub([[201, {}]])
+  assert.equal(await requestReview({gh, pr: {number: 7}, candidates: ['acme/web']}), 'acme/web')
+  assert.deepEqual(calls[0].body, {team_reviewers: ['web']})
 })
 
 test('github reports REST errors with the status and body', async () => {
