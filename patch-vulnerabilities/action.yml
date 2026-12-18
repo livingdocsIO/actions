@@ -6,7 +6,9 @@ description: >
   the pull request of the branch. The job summary and the pull request count
   the vulnerabilities fixed and left per lockfile, by severity, and list the
   changed package versions. The pull request is approved and merges once the
-  required checks pass, unless `auto-merge` is false.
+  required checks pass, unless `auto-merge` is false. Where it does not merge
+  itself and the changed files have no code owner, one owner from CODEOWNERS
+  is asked to review.
 
 inputs:
   token:

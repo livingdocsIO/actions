@@ -170,7 +170,70 @@ export async function pullRequest({gh, base, branch, title, body}) {
   const pr = open
     ? await gh.rest('PATCH', `pulls/${open.number}`, {title, body})
     : await gh.rest('POST', 'pulls', {title, body, head: branch, base})
-  return {id: pr.node_id, number: pr.number, url: pr.html_url, created: !open}
+  return {
+    id: pr.node_id,
+    number: pr.number,
+    url: pr.html_url,
+    created: !open,
+    reviewRequested: Boolean(pr.requested_reviewers?.length || pr.requested_teams?.length)
+  }
+}
+
+function ownerPattern(pattern) {
+  const anchored = pattern.slice(0, -1).includes('/')
+  const glob = pattern.replace(/^\//, '').replace(/\/$/, '')
+  const source = glob.replace(/\*\*\/|\*\*|\*|\?|[.+^${}()|[\]\\]/g, (token) => {
+    if (token === '**/') return '(?:.*/)?'
+    if (token === '**') return '.*'
+    if (token === '*') return '[^/]*'
+    if (token === '?') return '[^/]'
+    return `\\${token}`
+  })
+  let below = '(?:/.*)?'
+  if (pattern.endsWith('/')) below = '/.*'
+  else if (pattern.endsWith('/*')) below = ''
+  return new RegExp(`^${anchored ? '' : '(?:.*/)?'}${source}${below}$`)
+}
+
+// Nobody when a changed file has an owner, because GitHub asks that one itself.
+// Otherwise every owner the file names.
+export function reviewers(codeowners, paths) {
+  const rules = codeowners
+    .split('\n')
+    .map((line) => line.replace(/(^|\s)#.*/, '').trim())
+    .filter(Boolean)
+    .map((line) => {
+      const [pattern, ...owners] = line.split(/\s+/)
+      return {pattern: ownerPattern(pattern), owners}
+    })
+  const owned = paths.some(
+    (path) => rules.findLast((rule) => rule.pattern.test(path))?.owners.length
+  )
+  if (owned) return []
+  const names = rules
+    .flatMap((rule) => rule.owners)
+    .filter((owner) => owner.startsWith('@'))
+    .map((owner) => owner.slice(1))
+  return [...new Set(names)]
+}
+
+// One of the candidates, a team only without people, picked by the pull request's number so that it is not
+// always the first. GitHub refuses someone without access, then the next is asked.
+export async function requestReview({gh, pr, candidates}) {
+  const people = candidates.filter((name) => !name.includes('/'))
+  const pool = people.length ? people : candidates
+  const start = pr.number % pool.length
+  let refused
+  for (const name of [...pool.slice(start), ...pool.slice(0, start)]) {
+    const body = name.includes('/') ? {team_reviewers: [name.split('/')[1]]} : {reviewers: [name]}
+    try {
+      await gh.rest('POST', `pulls/${pr.number}/requested_reviewers`, body)
+      return name
+    } catch (err) {
+      refused = err
+    }
+  }
+  throw refused
 }
 
 // The token that opened the pull request enables auto-merge, because a merge by
