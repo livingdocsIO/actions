@@ -48,6 +48,9 @@ inputs:
   title:
     description: Title of the job summary table
     default: Playwright failures
+  max-artifacts:
+    description: Failed attempts to upload per job; GitHub rejects more than 500 artifacts
+    default: '100'
   retention-days:
     description: Days to keep artifacts, 0 for the repository default
     default: '0'

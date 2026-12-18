@@ -454,6 +454,8 @@ failed test as an artifact while the others still run (`editor/.github/workflows
   first reporter when it is set.
 - Trace links open in playwright.livingdocs.io, because GitHub's artifact
   download needs a token.
+- Only the first 100 failed attempts of a job are uploaded, `max-artifacts` changes
+  that. GitHub rejects more than 500 artifacts per job.
 - Set `prefix` when several jobs run the same tests, e.g. one per node version.
   Shards run different tests and need none.
 

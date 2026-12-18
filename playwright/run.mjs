@@ -40,6 +40,9 @@ export function config(env = process.env) {
   const retention = Number(input('retention-days', env) || 0)
   if (!Number.isFinite(retention) || retention < 0)
     throw new Error(`retention-days must be a number, got ${input('retention-days', env)}`)
+  const maxArtifacts = Number(input('max-artifacts', env) || 100)
+  if (!Number.isInteger(maxArtifacts) || maxArtifacts < 1)
+    throw new Error(`max-artifacts must be a positive integer, got ${input('max-artifacts', env)}`)
   const run = input('run', env)
   const image = input('image', env)
   if (!run === !image)
@@ -66,6 +69,7 @@ export function config(env = process.env) {
       .filter(Boolean)
       .join('-'),
     retentionDays: retention,
+    maxArtifacts,
     viewerUrl: input('viewer-url', env).replace(/\/+$/, ''),
     title: input('title', env) || 'Playwright failures',
     outbox: path.join(temp, `playwright-${env.GITHUB_ACTION ?? 'outbox'}`),
@@ -175,6 +179,7 @@ export class Outbox {
     this.done = new Set()
     this.failures = new Map()
     this.uploaded = []
+    this.skipped = 0
     rmSync(cfg.outbox, {recursive: true, force: true})
     mkdirSync(cfg.outbox, {recursive: true, mode: 0o777})
   }
@@ -192,6 +197,7 @@ export class Outbox {
   }
 
   async send(name) {
+    if (this.uploaded.length >= this.cfg.maxArtifacts) return this.skip(name)
     const dir = path.join(this.cfg.outbox, name)
     const zip = path.join(this.cfg.outbox, `${name}.zip`)
     let report = {}
@@ -230,6 +236,15 @@ export class Outbox {
     }
   }
 
+  skip(name) {
+    this.done.add(name)
+    this.answer(name, '')
+    if (!this.skipped++)
+      this.log(
+        `::warning::playwright: uploaded ${this.cfg.maxArtifacts} failed attempts, the limit of max-artifacts; further ones are not uploaded`
+      )
+  }
+
   // An empty answer means there is no link.
   answer(name, link) {
     const file = path.join(this.cfg.outbox, `${name}.link`)
@@ -239,7 +254,10 @@ export class Outbox {
 
   writeSummary() {
     if (!this.cfg.summary || !this.uploaded.length) return
-    appendFileSync(this.cfg.summary, summary(this.cfg.title, this.uploaded))
+    const skipped = this.skipped
+      ? `\n${this.skipped} more failed attempts were not uploaded, see the log.\n`
+      : ''
+    appendFileSync(this.cfg.summary, summary(this.cfg.title, this.uploaded) + skipped)
   }
 }
 
