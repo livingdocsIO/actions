@@ -149,7 +149,7 @@ the server's mocha read the framework's `.mocharc.yml`.
 What a workflow author has to know. Operations are documented in
 github-actions-self-hosted.
 
-- **Labels.** `self-hosted`, `linux`, `x64`, `docker`. Every job gets a fresh
+- **Labels.** See [Choosing a runner](#choosing-a-runner). Every job gets a fresh
   container with docker-in-docker, 4 CPUs and 6 GB of memory. Nothing survives
   the job, so no cleanup steps are needed.
 - **No `sudo`.** It is uninstalled. Preinstalled: docker with buildx and
@@ -182,6 +182,46 @@ github-actions-self-hosted.
   `NPM_TOKEN_PUBLISH` stay secrets. A secret in a job's `env:` is visible to every
   step, so put it on the step that needs it. With `id-token: write` every step can
   get a publish token, so run `npm ci --ignore-scripts` in those jobs.
+
+### Choosing a runner
+
+| `runs-on` | Could land on |
+| --- | --- |
+| `[self-hosted, arm64]` | arm64 |
+| `[self-hosted, x64]` | amd64 |
+| `self-hosted` | any of them |
+
+A job runs on any free runner that has all the labels listed. There is no
+default architecture and no order of preference, so name the architecture when
+the job depends on it, e.g. when it builds a Docker image. Write the labels as a
+YAML list, not as `'self-hosted,arm64'`.
+
+The arm64 runners do not have the `self-hosted` label yet. Until they do, use
+`runs-on: self-hosted-arm64` for them: `[self-hosted, arm64]` stays queued, and
+`self-hosted` only lands on amd64.
+
+### YAML anchors
+
+`env` cannot be read in `runs-on`. To choose the runner once per workflow file,
+put an anchor on the first job's labels and reuse it:
+
+```yaml
+jobs:
+  lint:
+    runs-on: &runner [self-hosted, x64]
+  test:
+    runs-on: *runner
+```
+
+Anchors and aliases are not supported in `permissions`, including `id-token` and
+the `permissions` input of `token` and `checkout`. Write every permission out as
+literal text, in each job that needs it:
+
+```yaml
+permissions:
+  contents: read
+  id-token: write
+```
 
 ## Workflow patterns
 
