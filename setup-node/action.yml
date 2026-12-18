@@ -15,6 +15,23 @@ inputs:
       npm version or dist-tag to install over node's bundled npm, e.g. 11.21.0 or
       latest. Unset, node 24 and 26 get at least npm 11.21.0.
     default: ''
+  install:
+    description: >
+      true runs `npm ci` once node and npm are set up. The install runs no
+      script; the package's and its dependencies' install scripts and prepare
+      run afterwards without any credential, see ignore-scripts.
+    default: 'false'
+  ignore-scripts:
+    description: true runs no script at all, for jobs that hold a publish token
+    default: 'false'
+  npm-token:
+    description: >
+      Read token for the install only, as NPM_TOKEN; defaults to the step's
+      NPM_TOKEN. No script ever sees it.
+    default: ''
+  working-directory:
+    description: The package to install, relative to the workspace
+    default: ''
 
 outputs:
   node-version:
