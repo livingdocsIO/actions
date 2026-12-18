@@ -274,6 +274,40 @@ test('links to GitHub without a viewer, and retries failed uploads up to three t
   assert.match(logs[1], /https:\/\/github\.com\/acme\/web\/actions\/runs\/42\/artifacts\/7$/)
 })
 
+test('uploads at most max-artifacts attempts and answers the others without a link', async () => {
+  const cfg = config(env({run: 'x', 'max-artifacts': '2'}))
+  cfg.summary = path.join(cfg.workspace, 'summary.md')
+  const uploads = []
+  const logs = []
+  const outbox = new Outbox(
+    cfg,
+    async ({name}) => {
+      uploads.push(name)
+      if (uploads.length === 1) throw new Error('503')
+      return {id: '7', size: 1}
+    },
+    (line) => logs.push(line)
+  )
+  for (const name of ['a', 'b', 'c', 'd']) {
+    mkdirSync(path.join(cfg.outbox, name))
+    writeFileSync(path.join(cfg.outbox, `${name}.ready`), '')
+  }
+  await outbox.sweep()
+  await outbox.sweep()
+  assert.deepEqual(uploads, ['a', 'b', 'c'], 'a failed upload does not use up the limit')
+  for (const name of ['a', 'd'])
+    assert.equal(readFileSync(path.join(cfg.outbox, `${name}.link`), 'utf8'), '')
+  assert.equal(logs.filter((l) => l.includes('max-artifacts')).length, 1)
+  outbox.writeSummary()
+  assert.match(readFileSync(cfg.summary, 'utf8'), /\n\n2 more failed attempts were not uploaded/)
+})
+
+test('max-artifacts defaults to 100 and has to be a positive integer', () => {
+  assert.equal(config(env({run: 'x'})).maxArtifacts, 100)
+  for (const value of ['0', '-1', '1.5', 'many'])
+    assert.throws(() => config(env({run: 'x', 'max-artifacts': value})), /max-artifacts/)
+})
+
 test('describes an attempt from its result.json', () => {
   const attempt = describe(
     {
