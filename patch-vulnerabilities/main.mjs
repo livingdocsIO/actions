@@ -2,7 +2,17 @@ import {execFile} from 'node:child_process'
 import {appendFileSync, readFileSync} from 'node:fs'
 import {join} from 'node:path'
 import {promisify} from 'node:util'
-import {commit, directories, github, input, lockfile, pullRequest, report} from './patch.mjs'
+import {
+  autoMerge,
+  bumps,
+  commit,
+  directories,
+  github,
+  input,
+  lockfile,
+  pullRequest,
+  report
+} from './patch.mjs'
 
 const run = promisify(execFile)
 const workspace = process.env.GITHUB_WORKSPACE ?? process.cwd()
@@ -65,7 +75,11 @@ async function patch(directory, {npmEnv, minReleaseAge}) {
       path: directory === '.' ? name : `${directory}/${name}`,
       contents: after[name]
     }))
-  const audits = {directory, before: audit, after: auditAfter}
+  const packages = bumps(
+    JSON.parse(before['package-lock.json']),
+    JSON.parse(after['package-lock.json'])
+  )
+  const audits = {directory, before: audit, after: auditAfter, packages}
   return {
     files,
     card: report(audits),
@@ -115,12 +129,14 @@ try {
     log('::endgroup::')
   }
 
-  const gh = github({
-    url: process.env.GITHUB_API_URL,
-    graphqlUrl: process.env.GITHUB_GRAPHQL_URL,
-    repository: process.env.GITHUB_REPOSITORY,
-    token
-  })
+  const client = (token) =>
+    github({
+      url: process.env.GITHUB_API_URL,
+      graphqlUrl: process.env.GITHUB_GRAPHQL_URL,
+      repository: process.env.GITHUB_REPOSITORY,
+      token
+    })
+  const gh = client(token)
   const runUrl = `${process.env.GITHUB_SERVER_URL}/${process.env.GITHUB_REPOSITORY}/actions/runs/${process.env.GITHUB_RUN_ID}`
   let status = `Nothing to commit on \`${base}\`.`
   output('changed', String(files.length > 0))
@@ -129,6 +145,17 @@ try {
     const body = `${pullRequestCards.join('\n')}\n---\n\nOpened by [patch-vulnerabilities](${runUrl}) from \`${parent.slice(0, 7)}\` on \`${base}\`.\n`
     const pr = await pullRequest({gh, base, branch, title, body})
     status = `Pull request [#${pr.number}](${pr.url}) ${pr.created ? 'opened' : 'updated'} with commit [\`${made.oid.slice(0, 7)}\`](${made.url}) on \`${branch}\`.`
+    if (input('auto-merge') !== 'false') {
+      try {
+        await autoMerge({gh, approver: client(input('approve-token')), base, pr, oid: made.oid})
+        status += ' It is approved and merges once the required checks pass.'
+      } catch (err) {
+        log(
+          `::warning::patch-vulnerabilities: the pull request needs a person to approve or merge it: ${err.message}`
+        )
+        status += ' It needs a person to approve or merge it, see the warning of the run.'
+      }
+    }
     output('commit', made.oid)
     output('pull-request-number', String(pr.number))
     output('pull-request-url', pr.url)

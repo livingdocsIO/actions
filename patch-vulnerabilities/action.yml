@@ -4,7 +4,9 @@ description: >
   changed package.json and package-lock.json files through the GitHub API, so
   the commit is signed and shows as the App of the token, and opens or updates
   the pull request of the branch. The job summary and the pull request count
-  the vulnerabilities fixed and left per lockfile, by severity.
+  the vulnerabilities fixed and left per lockfile, by severity, and list the
+  changed package versions. The pull request is approved and merges once the
+  required checks pass, unless `auto-merge` is false.
 
 inputs:
   token:
@@ -35,6 +37,16 @@ inputs:
   title:
     description: Title of the pull request
     default: ''
+  auto-merge:
+    description: >
+      Approve the pull request and enable auto-merge on it; `false` leaves both
+      to a person
+    default: 'true'
+  approve-token:
+    description: >
+      Token that approves, of another identity than `token`. The default needs
+      `pull-requests: write` in the job's permissions
+    default: ${{ github.token }}
 
 outputs:
   changed:

@@ -26,3 +26,4 @@ jobs:
       - uses: ./patch-vulnerabilities
         with:
           token: ${{ steps.token.outputs.token }}
+          auto-merge: false # main requires no status check

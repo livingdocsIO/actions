@@ -15,7 +15,7 @@ job tokens, repository clones, caches and the job's docker network.
 | [`gh-pages`](gh-pages/action.yml) | Commits a directory onto the branch GitHub Pages serves, pushes it and requests the Pages build the job token's push does not start; a protected branch needs a token from `token` |
 | [`mkcert`](mkcert/action.yml) | Throwaway CA with server and client certificates for TLS tests |
 | [`npm-tag-latest`](npm-tag-latest/action.yml) | Moves npm `latest` to the current Livingdocs release branch |
-| [`patch-vulnerabilities`](patch-vulnerabilities/action.yml) | `npm audit fix` in every directory with a lockfile, committed through the API so the commit is signed, with the fixed and remaining vulnerabilities per lockfile on the pull request and the job summary |
+| [`patch-vulnerabilities`](patch-vulnerabilities/action.yml) | `npm audit fix` in every directory with a lockfile, committed through the API so the commit is signed, with the fixed and remaining vulnerabilities and the changed package versions per lockfile on the pull request and the job summary. The pull request merges itself once the required checks pass |
 | [`playwright`](playwright/action.yml) | Runs Playwright and uploads every failed test as an artifact while the run continues |
 | [`relcut`](relcut/action.yml) | [relcut](https://github.com/marcbachmann/relcut) with our semantic-release settings from `package.json`. Replaces `semantic-release` |
 | [`semantic-release`](semantic-release/action.yml) | semantic-release with one of our presets |
@@ -656,13 +656,18 @@ commits the changed manifests with GraphQL's `createCommitOnBranch`, so the
 commit is signed and shows as `li-action-runner[bot]`, and keeps one pull
 request per base branch on `security/<base>`, updated in place every week.
 The pull request and the job summary say per lockfile how many
-vulnerabilities were fixed and how many are left, by severity:
+vulnerabilities were fixed and how many are left, by severity, and which
+packages changed from which version to which:
 
 ```md
 ### ./container/package-lock.json
 
 fixed 4 vulnerabilities (1 moderate, 3 high)
 12 vulnerabilities remain (2 moderate, 10 high)
+
+| Package | From | To |
+| --- | --- | --- |
+| `protobufjs` | 7.6.5 | 7.6.6 |
 
 ### ./server/package-lock.json
 
@@ -674,7 +679,14 @@ no known vulnerabilities
 no known vulnerabilities
 ```
 
-The pull request leaves out the `no known vulnerabilities` line under a fix.
+The pull request leaves out the `no known vulnerabilities` line under a fix. A
+package installed in several versions lists all of them.
+
+```yaml
+permissions:
+  contents: read
+  pull-requests: write # approves the pull request
+```
 
 ```yaml
 - id: token
@@ -694,6 +706,14 @@ The pull request leaves out the `no known vulnerabilities` line under a fix.
   commit, so the audit and the lockfile belong to the same tree. No
   `persist-credentials`, nothing is pushed with git.
 - `directories` overrides the discovery, one per line.
+- The pull request is approved with the job's `GITHUB_TOKEN` and merges once the
+  required checks pass. `auto-merge: false` turns both off for a workflow; to
+  hold back one pull request, disable auto-merge on it. That lasts until the
+  next run, which enables it again.
+- Auto-merge needs `pull-requests: write` in the job's permissions, "Allow
+  auto-merge" and "Allow GitHub Actions to create and approve pull requests" in
+  the repository's settings, and a ruleset with a required status check on
+  `base`. If one is missing, the run warns and a person has to approve or merge.
 - "Nothing to fix automatically" next to a package whose fix is `npm audit fix`
   is npm's own contradiction: the package is bundled inside another one, e.g.
   under `node_modules/npm/node_modules`, and only a newer parent removes it.

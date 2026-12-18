@@ -38,9 +38,41 @@ function bySeverity(counts) {
   return parts.length ? ` (${parts.join(', ')})` : ''
 }
 
+function versions(lock) {
+  const found = new Map()
+  for (const [path, entry] of Object.entries(lock.packages ?? {})) {
+    if (!path.includes('node_modules/') || !entry.version) continue
+    const name = path.slice(path.lastIndexOf('node_modules/') + 'node_modules/'.length)
+    if (!found.has(name)) found.set(name, new Set())
+    found.get(name).add(entry.version)
+  }
+  return found
+}
+
+// A package can be installed in several versions, so a change lists all of them.
+export function bumps(before, after) {
+  const from = versions(before)
+  const to = versions(after)
+  const list = (found, name) =>
+    [...(found.get(name) ?? [])].sort((a, b) => a.localeCompare(b, 'en', {numeric: true}))
+  return [...new Set([...from.keys(), ...to.keys()])]
+    .sort()
+    .map((name) => ({name, from: list(from, name), to: list(to, name)}))
+    .filter((bump) => bump.from.join() !== bump.to.join())
+}
+
+// Backticks keep a scope like @fastify from mentioning the GitHub user.
+function bumpTable(packages) {
+  if (!packages.length) return ''
+  const rows = packages.map(
+    ({name, from, to}) => `| \`${name}\` | ${from.join(', ') || '–'} | ${to.join(', ') || '–'} |`
+  )
+  return `\n| Package | From | To |\n| --- | --- | --- |\n${rows.join('\n')}\n`
+}
+
 // The pull request leaves out that nothing is left once something got fixed,
 // the run's summary says it.
-export function report({directory, before, after, inPullRequest = false}) {
+export function report({directory, before, after, packages = [], inPullRequest = false}) {
   const left = counts(after)
   const was = counts(before)
   const fixed = Object.fromEntries(
@@ -54,7 +86,7 @@ export function report({directory, before, after, inPullRequest = false}) {
       `${vulnerabilities(sum(left))} ${sum(left) === 1 ? 'remains' : 'remain'}${bySeverity(left)}`
     )
   else if (!inPullRequest || !sum(fixed)) lines.push('no known vulnerabilities')
-  return `### ${lockfile(directory)}\n\n${lines.join('  \n')}\n`
+  return `### ${lockfile(directory)}\n\n${lines.join('  \n')}\n${bumpTable(packages)}`
 }
 
 export function github({
@@ -138,5 +170,26 @@ export async function pullRequest({gh, base, branch, title, body}) {
   const pr = open
     ? await gh.rest('PATCH', `pulls/${open.number}`, {title, body})
     : await gh.rest('POST', 'pulls', {title, body, head: branch, base})
-  return {number: pr.number, url: pr.html_url, created: !open}
+  return {id: pr.node_id, number: pr.number, url: pr.html_url, created: !open}
+}
+
+// The token that opened the pull request enables auto-merge, because a merge by
+// GITHUB_TOKEN starts no workflows on the base. It cannot approve its own pull
+// request, so the approver is another identity. Without a required check the
+// approval alone would merge, so such a base is refused.
+export async function autoMerge({gh, approver, base, pr, oid}) {
+  const rules = await gh.rest('GET', `rules/branches/${encodeURIComponent(base)}?per_page=100`)
+  const checked = rules.some(
+    (rule) =>
+      rule.type === 'required_status_checks' && rule.parameters.required_status_checks.length
+  )
+  if (!checked) throw new Error(`no ruleset requires a status check on ${base}`)
+
+  await gh.graphql(
+    `mutation ($input: EnablePullRequestAutoMergeInput!) {
+      enablePullRequestAutoMerge(input: $input) { clientMutationId }
+    }`,
+    {input: {pullRequestId: pr.id, mergeMethod: 'REBASE', expectedHeadOid: oid}}
+  )
+  await approver.rest('POST', `pulls/${pr.number}/reviews`, {event: 'APPROVE', commit_id: oid})
 }

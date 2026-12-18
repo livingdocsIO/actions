@@ -1,6 +1,15 @@
 import assert from 'node:assert/strict'
 import {test} from 'node:test'
-import {commit, counts, directories, github, pullRequest, report} from './patch.mjs'
+import {
+  autoMerge,
+  bumps,
+  commit,
+  counts,
+  directories,
+  github,
+  pullRequest,
+  report
+} from './patch.mjs'
 
 test('directories lists where a tracked package-lock.json lives, root first', () => {
   const files = [
@@ -84,6 +93,56 @@ test('report says when a lockfile has no known vulnerabilities', () => {
   assert.equal(report({...audits, inPullRequest: true}), expected)
 })
 
+test('bumps lists every version of a package whose versions changed', () => {
+  const lock = (packages) => ({
+    packages: Object.fromEntries(
+      Object.entries(packages).map(([path, version]) => [path, {version}])
+    )
+  })
+  const before = lock({
+    '': '1.0.0',
+    'packages/own': '1.0.0',
+    'node_modules/@scope/a': '1.9.0',
+    'node_modules/b': '2.0.0',
+    'node_modules/c/node_modules/b': '1.10.0',
+    'node_modules/d/node_modules/b': '1.9.0',
+    'node_modules/gone': '1.0.0',
+    'node_modules/same': '1.0.0'
+  })
+  const after = lock({
+    '': '1.0.1',
+    'packages/own': '1.0.1',
+    'node_modules/@scope/a': '1.10.0',
+    'node_modules/b': '2.0.0',
+    'node_modules/new': '3.0.0',
+    'node_modules/x/node_modules/same': '1.0.0'
+  })
+  assert.deepEqual(bumps(before, after), [
+    {name: '@scope/a', from: ['1.9.0'], to: ['1.10.0']},
+    {name: 'b', from: ['1.9.0', '1.10.0', '2.0.0'], to: ['2.0.0']},
+    {name: 'gone', from: ['1.0.0'], to: []},
+    {name: 'new', from: [], to: ['3.0.0']}
+  ])
+})
+
+test('report lists the changed packages, without mentioning a scope', () => {
+  assert.equal(
+    report({
+      directory: '.',
+      before: audit({high: 1}),
+      after: audit({}),
+      packages: [
+        {name: '@scope/a', from: ['1.0.0', '2.0.0'], to: ['2.0.0']},
+        {name: 'new', from: [], to: ['3.0.0']}
+      ],
+      inPullRequest: true
+    }),
+    '### ./package-lock.json\n\nfixed 1 vulnerability (1 high)\n\n' +
+      '| Package | From | To |\n| --- | --- | --- |\n' +
+      '| `@scope/a` | 1.0.0, 2.0.0 | 2.0.0 |\n| `new` | – | 3.0.0 |\n'
+  )
+})
+
 function fakeGithub(answers) {
   const calls = []
   const fetch = async (url, init = {}) => {
@@ -159,8 +218,8 @@ test('commit force-moves an existing branch and reports GraphQL errors', async (
 
 test('pullRequest reuses the open pull request of the branch, or opens one', async () => {
   const existing = fakeGithub([
-    [{number: 7, html_url: 'https://gh/pull/7'}],
-    {number: 7, html_url: 'https://gh/pull/7'}
+    [{number: 7}],
+    {node_id: 'PR_7', number: 7, html_url: 'https://gh/pull/7'}
   ])
   assert.deepEqual(
     await pullRequest({
@@ -170,7 +229,7 @@ test('pullRequest reuses the open pull request of the branch, or opens one', asy
       title: 'T',
       body: 'B'
     }),
-    {number: 7, url: 'https://gh/pull/7', created: false}
+    {id: 'PR_7', number: 7, url: 'https://gh/pull/7', created: false}
   )
   assert.equal(
     existing.calls[0].url,
@@ -182,10 +241,10 @@ test('pullRequest reuses the open pull request of the branch, or opens one', asy
     body: {title: 'T', body: 'B'}
   })
 
-  const fresh = fakeGithub([[], {number: 8, html_url: 'https://gh/pull/8'}])
+  const fresh = fakeGithub([[], {node_id: 'PR_8', number: 8, html_url: 'https://gh/pull/8'}])
   assert.deepEqual(
     await pullRequest({gh: fresh.gh, base: 'main', branch: 'security/main', title: 'T', body: 'B'}),
-    {number: 8, url: 'https://gh/pull/8', created: true}
+    {id: 'PR_8', number: 8, url: 'https://gh/pull/8', created: true}
   )
   assert.deepEqual(fresh.calls[1].body, {
     title: 'T',
@@ -193,6 +252,59 @@ test('pullRequest reuses the open pull request of the branch, or opens one', asy
     head: 'security/main',
     base: 'main'
   })
+})
+
+const requiredChecks = {
+  type: 'required_status_checks',
+  parameters: {required_status_checks: [{context: 'Unit'}]}
+}
+const pr = {id: 'PR_7', number: 7}
+
+test('autoMerge enables auto-merge with the one token and approves with the other', async () => {
+  const author = fakeGithub([
+    [200, [{type: 'deletion'}, requiredChecks]],
+    {data: {enablePullRequestAutoMerge: {clientMutationId: null}}}
+  ])
+  const approver = fakeGithub([{state: 'APPROVED'}])
+  await autoMerge({gh: author.gh, approver: approver.gh, base: 'main', pr, oid: 'def'})
+  assert.equal(
+    author.calls[0].url,
+    'https://api.gh/repos/livingdocsIO/editor/rules/branches/main?per_page=100'
+  )
+  assert.deepEqual(author.calls[1].body.variables, {
+    input: {pullRequestId: 'PR_7', mergeMethod: 'REBASE', expectedHeadOid: 'def'}
+  })
+  assert.deepEqual(approver.calls, [
+    {
+      method: 'POST',
+      url: 'https://api.gh/repos/livingdocsIO/editor/pulls/7/reviews',
+      body: {event: 'APPROVE', commit_id: 'def'}
+    }
+  ])
+})
+
+test('autoMerge neither enables nor approves where no status check is required', async () => {
+  const author = fakeGithub([[200, [{type: 'pull_request', parameters: {}}]]])
+  const approver = fakeGithub([])
+  await assert.rejects(
+    autoMerge({gh: author.gh, approver: approver.gh, base: 'main', pr, oid: 'def'}),
+    /no ruleset requires a status check on main/
+  )
+  assert.equal(author.calls.length, 1)
+  assert.equal(approver.calls.length, 0)
+})
+
+test('autoMerge does not approve when auto-merge cannot be enabled', async () => {
+  const author = fakeGithub([
+    [200, [requiredChecks]],
+    {errors: [{message: 'Auto merge is not allowed for this repository'}]}
+  ])
+  const approver = fakeGithub([])
+  await assert.rejects(
+    autoMerge({gh: author.gh, approver: approver.gh, base: 'main', pr, oid: 'def'}),
+    /Auto merge is not allowed/
+  )
+  assert.equal(approver.calls.length, 0)
 })
 
 test('github reports REST errors with the status and body', async () => {
